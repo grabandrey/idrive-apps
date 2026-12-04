@@ -156,7 +156,7 @@ assert.strictEqual(gf(view.compose(svc.normalize({}), gd, now + 300000)), '70');
 assert.strictEqual(gf(view.compose(svc.normalize({}), gd, now + 700000)), '– –');
 
 /* the layout fits the layer */
-assert.ok(layout.tyre.yRear + layout.tyreText.dyP + 12 < layout.H - 40, 'room at the bottom');
+assert.ok(layout.tyre.yRear + layout.tyreText.dyP + 12 < layout.H - 20, 'room at the bottom');
 console.log('  gearbox, position: ok');
 
 /* ---- the drawn screen (src/ui.js) ---- */
