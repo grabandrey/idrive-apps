@@ -32,6 +32,7 @@
 <script src="../tool/text.js"></script>
 <script src="../tool/font.js"></script>
 <script src="../tool/shader.js"></script>
+<script src="../tool/car.js"></script>
 <script>
 const q = new URLSearchParams(location.search);
 const still = q.has('still');
@@ -81,6 +82,15 @@ if (ok) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.uniform1i(gl.getUniformLocation(prog, 'u_tex' + k), i);
   });
+  {   /* the car seen from above (texture unit 2) */
+    const C = VITALS_CAR, raw = atob(C.rgba), px = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) px[i] = raw.charCodeAt(i);
+    const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, C.w, C.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    gl.uniform1i(gl.getUniformLocation(prog, 'u_car'), 2);
+  }
   document.querySelectorAll('[data-a]').forEach(x => x.onclick = () => { S.accent = x.dataset.a; document.querySelectorAll('[data-a]').forEach(y => y.classList.toggle('on', y === x)); });
   const ub = document.getElementById('units'); if (ub) ub.onclick = () => {
     const f = S.tempUnit !== 'F'; S.tempUnit = f ? 'F' : 'C'; S.pressUnit = f ? 'psi' : 'bar'; ub.textContent = f ? '°F / PSI' : '°C / BAR'; };

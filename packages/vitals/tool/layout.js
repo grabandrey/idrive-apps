@@ -22,10 +22,13 @@
         ],
         divider: { y: 250, x0: 40, x1: 592 },
         tyreHead: { y: 280 },
-        /* the tyres: centres dx either side of cx, a front and a rear row; half size, corner radius */
-        tyre: { cx: 316, dx: 66, yFront: 352, yRear: 466, hw: 18, hh: 42, r: 9 },
+        /* the car seen from above (car.js, drawn by scripts/draw_car.py), its tyres over its wheels */
+        car: { x: 256, y: 294, w: 120, h: 250 },
+        /* the tyres: centres dx either side of cx, a front and a rear row (the car's axles: car.y + its
+         * frontAxle / rearAxle, dx its track / 2); half size, corner radius */
+        tyre: { cx: 316, dx: 42, yFront: 344, yRear: 488, hw: 11, hh: 24, r: 5 },
         /* the text beside a tyre: gap px from the tyre's outer edge; temperature and pressure baselines */
-        tyreText: { gap: 22, dyT: 2, dyP: 42 },
+        tyreText: { gap: 26, dyT: 2, dyP: 42 },
     };
     L.corners = [
         { key: 'FL', x: L.tyre.cx - L.tyre.dx, y: L.tyre.yFront, side: 'left' },

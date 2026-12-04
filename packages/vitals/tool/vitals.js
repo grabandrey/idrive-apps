@@ -28,8 +28,9 @@ const view = require('./view.js');
 const shader = require('./shader.js');
 const FONT = require('./font.js');
 const { TextCanvas } = require('./text.js');
+const CAR = require('./car.js');
 
-const VERSION = '1.3.2';
+const VERSION = '1.4.0';
 const CLIENT = process.env.CLUSTER_RENDER_CLIENT || '/var/opt/cluster-render/current/cluster_render_client.js';
 const DATA_DIR = process.env.VITALS_DATA || '/var/opt/ida-vitals-cluster';
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
@@ -168,16 +169,19 @@ function main() {
         layer = cr.effect({ target: target, klass: 'content', x: S.x, y: S.y + S.shiftY, w: L.W, h: L.H, fs: FS, visible: 1,
             sx: S.zoom / 100, sy: S.zoom / 100, px: L.W / 2, py: 0 });
         status.target = target;
+        tex.car = cr.asset({ target: target, format: 'rgba8', w: CAR.w, h: CAR.h, sampling: 'bilinear', wrap: 'clamp' });
         if (!layer || !tex.V || !tex.L) { log('layer or texture rejected by the client'); status.layer = 'rejected'; return; }
         cr.bind(layer, 'u_texV', tex.V);
         cr.bind(layer, 'u_texL', tex.L);
+        if (tex.car) { cr.bind(layer, 'u_car', tex.car); cr.pixels(tex.car, null, Buffer.from(CAR.rgba, 'base64')); }
+        else log('car picture refused by the client; drawn without it');
         lastUni = {};
         log('layer ' + layer + ' on target ' + target);
         render(true);
     }
     function teardown() {
         if (layer) cr.drop(layer);
-        ['V', 'L'].forEach((k) => { if (tex[k]) cr.drop(tex[k]); });
+        ['V', 'L', 'car'].forEach((k) => { if (tex[k]) cr.drop(tex[k]); });
         layer = 0; tex = {};
     }
     function fallback(why) {

@@ -1,7 +1,7 @@
 {
   "id": "ida-vitals-cluster",
   "kind": "tool",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "title": "Vitals Cluster",
   "description": "iDrive 8-style widget for the middle of the cluster: water, engine oil and gearbox oil temperature bars, and each tyre's temperature and pressure. Pick 'Vitals' in the cluster's widget menu; the Vitals app feeds it the car's data and holds its settings. EXPERIMENTAL, untested on a car.",
   "optional": true,
@@ -18,6 +18,7 @@
     { "path": "text.js", "from": "text.js", "mode": "0644" },
     { "path": "font.js", "from": "font.js", "mode": "0644" },
     { "path": "shader.js", "from": "shader.js", "mode": "0644" },
+    { "path": "car.js", "from": "car.js", "mode": "0644" },
     { "path": "preview.png", "from": "preview.png", "mode": "0644" },
     { "path": "cluster-render.d/vitals.conf", "from": "cluster-render.d/vitals.conf", "mode": "0644" }
   ],

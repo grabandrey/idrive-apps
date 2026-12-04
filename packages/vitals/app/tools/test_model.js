@@ -250,3 +250,18 @@ server.listen(sockPath, () => {
     assert.ok(/raw 255 \(= no value\)/.test(c.gearboxText()), c.gearboxText());
     console.log('  gearbox diagnostics: ok');
 }
+
+/* ---- the car seen from above: the tyres sit on its axles ---- */
+{
+    const CAR = require(path.join(__dirname, '../../tool/car.js'));
+    const Lc = layout.car, T = layout.tyre;
+    assert.strictEqual(Buffer.from(CAR.rgba, 'base64').length, CAR.w * CAR.h * 4, 'car.js holds w x h RGBA');
+    assert.deepStrictEqual([Lc.w, Lc.h], [CAR.w, CAR.h], 'drawn at its own size');
+    assert.strictEqual(T.yFront, Lc.y + CAR.frontAxle);
+    assert.strictEqual(T.yRear, Lc.y + CAR.rearAxle);
+    assert.strictEqual(T.dx * 2, CAR.track);
+    assert.strictEqual(Lc.x + Lc.w / 2, T.cx);
+    assert.ok(Lc.y + Lc.h <= layout.H, 'inside the widget');
+    assert.ok(/uniform sampler2D u_car;/.test(require(path.join(__dirname, '../../tool/shader.js')).build()));
+    console.log('  car picture: ok');
+}
