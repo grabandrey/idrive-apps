@@ -6,8 +6,9 @@ A cluster widget for BMW iDrive 8, styled to match the car's own displays, insta
 
 - **Water**, **engine oil** and **gearbox oil** temperature on bars of forward-slanted segments, like the
   iDrive 8 cluster's own gauges, with a blue fill. A bar turns red once its temperature passes a warning point you choose (the red tick).
-- **Your car from above**, drawn as a realistic cartoon (an M2 in Brooklyn Grey: black carbon roof, matte hood with
-  its red pinstripe, carbon spoiler and splitter, yellow daytime lights, red tail lights, black wheels).
+- **Your car from above**, flat and geometric in the style of the cluster's own tyre-pressure picture (our own
+  drawing, not BMW's artwork), in the M2's colours: Brooklyn Grey, black roof, matte bonnet with its red pinstripe,
+  carbon spoiler and splitter, yellow daytime lights, red tail lights.
 - **Tyres**: each tyre's temperature and pressure beside its wheel, each with its unit.
 - °C / °F and bar / psi / kPa follow the car's own unit settings, or you can pick them yourself.
 - **No background of its own**: everything between the bars, tyres and numbers is transparent.

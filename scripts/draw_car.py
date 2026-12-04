@@ -1,4 +1,5 @@
-"""Draws the car seen from above for the Vitals widget, in a realistic cartoon style (the owner's M2: Brooklyn
+"""Draws the car seen from above for the Vitals widget, flat and geometric like the cluster's own tyre-pressure
+car picture (our own drawing, not a copy of it) (the owner's M2: Brooklyn
 Grey, black carbon roof, matte dark hood with a red pinstripe, carbon spoiler and splitter, yellow daytime
 lights, red tail lights, black wheels) into packages/vitals/tool/car.js (raw RGBA, base64) and
 packages/vitals/design/car_top.png.
@@ -86,140 +87,77 @@ def outline(img, poly, width=0.7, colour=LINE, alpha=1.0, closed=True):
     paint(img, colour, mask(line=pts, width=width), alpha)
 
 
-# the body's outline, half-widths from the nose (y 4) to the tail (y 246): wide arches over each axle
-BODY = [(4, 26), (6, 35), (10, 42.5), (18, 47), (32, 49.8), (50, 50.5), (66, 49.5), (77, 46.2), (92, 44.8),
-        (130, 44.8), (150, 46), (166, 49.8), (186, 51.6), (204, 51.6), (220, 50), (232, 46.5), (240, 41),
-        (244, 34), (246, 26)]
+# the body's outline, half-widths from the nose (y 4) to the tail (y 246): boxy, nearly straight sides,
+# a slight swell over each axle, well rounded corners
+BODY = [(4, 34), (5.5, 41), (8.5, 45.5), (14, 48), (24, 49), (50, 49.6), (80, 48.4), (120, 48), (160, 48.6),
+        (194, 50), (226, 49.4), (236, 48), (241.5, 45.5), (244.5, 41), (246, 34)]
+EDGE = (226, 230, 234)          # the thin light edge round the body, as the cluster's own car pictures have
 
 
 def main():
+    """A flat, geometric car in the style of the cluster's own tyre-pressure picture (not a copy of it): flat
+    colours, a thin light edge, a soft diagonal reflection, simple vents and louvres, no wheels showing."""
     img = canvas()
     body_poly = sym(BODY)
     body = mask(body_poly)
 
     # a soft shadow under it, so it stands off whatever is behind the widget
-    paint(img, (0, 0, 0), mask(sym([(y, w + 3) for y, w in BODY]), blur=3.5), 0.6)
+    paint(img, (0, 0, 0), mask(sym([(y, w + 2.5) for y, w in BODY]), blur=3), 0.55)
 
-    # the wheels: black tyres showing just past the arches, their tread lit on the outside
-    for axle in (FRONT_AXLE, REAR_AXLE):
-        for side in (-1, 1):
-            x0, x1 = CX + side * 43.5, CX + side * 56
-            m = Image.new("L", img.size, 0)
-            ImageDraw.Draw(m).rounded_rectangle([s(min(x0, x1)), s(axle - 20), s(max(x0, x1)), s(axle + 20)],
-                                                radius=s(5), fill=255)
-            paint(img, TYRE, m)
-            ex = CX + side * 55.2
-            paint(img, (78, 80, 86), mask(line=[(ex, axle - 17), (ex, axle + 17)], width=1.0))
-            for k in range(-4, 5):
-                yy = axle + k * 4
-                paint(img, (40, 42, 46), mask(line=[(CX + side * 52.5, yy), (CX + side * 55.4, yy + 1.5)], width=0.5))
+    # the body, flat Brooklyn Grey, a touch darker down its sides
+    paint(img, GREY, body)
+    paint(img, GREY_SHADE, ImageChops.subtract(body, mask(sym([(y, w - 3.5) for y, w in BODY]), blur=1.5)), 0.45)
 
-    # the body: mid grey, lighter towards the middle and darker towards the sides (its curve)
-    paint(img, GREY_SHADE, body)
-    paint(img, GREY, mask(sym([(y, w - 5) for y, w in BODY]), blur=3.2), clip=body)
-    paint(img, GREY_LIGHT, mask(sym([(y, max(w - 20, 3)) for y, w in BODY]), blur=5), 0.7, clip=body)
-    # the shoulders over the arches catch the light
-    for axle in (FRONT_AXLE, REAR_AXLE):
-        for side in (-1, 1):
-            paint(img, (240, 242, 244), mask(ellipse=[CX + side * 46 - 3, axle - 18, CX + side * 46 + 3, axle + 18], blur=2),
-                  0.55, clip=body)
-
-    # the hood: matte dark inside a red pinstripe, with its power dome
-    hood = sym([(17, 15), (20, 22), (28, 26), (60, 28.5), (92, 30.5), (98, 31.5), (99, 0)])
-    pin = sym([(16, 16.2), (19.2, 23.2), (27.2, 27.2), (60, 29.7), (92, 31.7), (98.8, 32.7), (99.8, 0)])
+    # the bonnet: matte dark inside the red pinstripe, a centre crease and three vents
+    hood = sym([(13, 31), (20, 36), (60, 37), (96, 37.5), (97, 0)])
+    pin = sym([(12, 32.2), (19.2, 37.2), (60, 38.2), (97.8, 38.7), (98.8, 0)])
     paint(img, PIN, mask(pin))
     paint(img, HOOD, mask(hood))
-    paint(img, HOOD_LIGHT, mask(sym([(30, 0), (36, 9), (88, 12), (94, 0)]), blur=2.5), 0.5)
-    for side in (-1, 1):                                    # the dome's two creases
-        paint(img, (34, 36, 40), mask(line=[(CX + side * 10, 34), (CX + side * 13, 92)], width=0.5), 0.8)
-        # the hood's shut lines along the fenders
-        outline(img, [(CX + side * 36, 12), (CX + side * 40, 40), (CX + side * 41.5, 98)], 0.45, alpha=0.55, closed=False)
+    paint(img, HOOD_LIGHT, mask(sym([(14, 0), (16, 2.2), (96, 2.6), (97, 0)])), 0.7)
+    for k in range(3):
+        y = 34 + k * 5
+        paint(img, (24, 26, 30), mask(sym([(y, 0), (y, 9), (y + 2, 9), (y + 2, 0)])))
 
-    # the nose: the splitter, the kidneys' top edges
-    paint(img, CARBON, mask(sym([(2.5, 30), (6.5, 40), (7.5, 0)])), clip=body)
+    # the nose and tail: carbon splitter and diffuser, the lights at the corners
+    paint(img, CARBON, mask(sym([(3, 30), (6, 40), (6.6, 0)])), clip=body)
+    paint(img, CARBON, mask(sym([(244, 0), (244.4, 40), (247.5, 30)])), clip=body)
     for side in (-1, 1):
-        k = [(CX + side * 2.5, 5.5), (CX + side * 14, 6.5), (CX + side * 14.5, 10), (CX + side * 3, 10.5)]
-        paint(img, (12, 13, 15), mask(k))
-        outline(img, k, 0.5, colour=(110, 114, 120), alpha=0.8)
-    # the daytime lights: a dark lens round each front corner, the yellow strip inside it, glowing
-    for side in (-1, 1):
-        lens = [(CX + side * 20, 10), (CX + side * 39, 11.5), (CX + side * 46.8, 18.5), (CX + side * 44.5, 22.5),
-                (CX + side * 30, 16), (CX + side * 20, 13.5)]
-        paint(img, (16, 18, 22), mask(lens))
-        drl = [(CX + side * 22, 12.3), (CX + side * 38, 13.6), (CX + side * 44.6, 19.4)]
-        paint(img, DRL, mask(line=drl, width=2.6, blur=1.3), 0.9)
-        paint(img, (255, 240, 170), mask(line=drl, width=1.1))
-        outline(img, lens, 0.5)
+        drl = [(CX + side * 26, 9), (CX + side * 42, 10.5), (CX + side * 46, 15)]
+        paint(img, DRL, mask(line=drl, width=2.4, blur=1.2), 0.85)
+        paint(img, (255, 238, 160), mask(line=drl, width=1.2))
+        tl = [(CX + side * 26, 241), (CX + side * 42, 239.5), (CX + side * 46, 235)]
+        paint(img, TAIL, mask(line=tl, width=2.4, blur=1.1), 0.85)
+        paint(img, (255, 110, 110), mask(line=tl, width=1.1))
 
-    # the glass: windscreen, side windows, rear window; the black carbon roof between them
-    ws = sym([(99, 34.5), (110, 32.5), (126, 30), (126.6, 0)])
+    # the cabin: windscreen, black roof, rear window with louvres; the side windows as slivers
+    ws = sym([(98, 37.5), (106, 35.5), (124, 30.5), (124.6, 0)])
     paint(img, GLASS, mask(ws))
-    paint(img, GLASS_SHINE, mask(line=[(CX - 22, 117), (CX + 6, 101.5)], width=2.2, blur=0.8), 0.55)
-    paint(img, GLASS_SHINE, mask(line=[(CX - 9, 120), (CX + 14, 107)], width=1.0, blur=0.4), 0.45)
     for side in (-1, 1):
-        sw = [(CX + side * 34.5, 101), (CX + side * 37.6, 128), (CX + side * 37.6, 166), (CX + side * 34, 189),
-              (CX + side * 30.2, 172), (CX + side * 29.8, 126)]
+        sw = [(CX + side * 37.5, 99), (CX + side * 40, 126), (CX + side * 40, 170), (CX + side * 37.5, 196),
+              (CX + side * 32.5, 178), (CX + side * 32, 124)]
         paint(img, GLASS, mask(sw))
-        paint(img, GLASS_SHINE, mask(line=[(CX + side * 35.6, 132), (CX + side * 35.8, 162)], width=0.7, blur=0.3), 0.4)
-    roof = sym([(126, 30), (150, 29.5), (172, 29), (172.6, 0)])
+    roof = sym([(124, 30.5), (150, 31), (176, 31), (176.6, 0)])
     paint(img, ROOF, mask(roof))
-    paint(img, (66, 68, 74), mask(sym([(131, 7), (168, 6)]), blur=2.2), 0.4)
-    paint(img, (20, 21, 24), mask(ellipse=[CX - 2.6, 162, CX + 2.6, 172]))         # the shark fin
-    paint(img, (80, 82, 88), mask(ellipse=[CX - 1, 163.5, CX + 1, 167]), 0.6)
-    rw = sym([(172, 29), (186, 31.5), (199.5, 34), (200.2, 0)])
+    rw = sym([(176, 31), (190, 35), (198, 37.5), (198.6, 0)])
     paint(img, GLASS, mask(rw))
-    paint(img, GLASS_SHINE, mask(line=[(CX - 18, 196), (CX + 4, 176)], width=1.8, blur=0.7), 0.4)
-    for poly in (ws, roof, rw):
-        outline(img, poly, 0.55)
-    # the greenhouse's edge, where the glass meets the body
-    outline(img, sym([(99, 34.5), (128, 38), (166, 38), (190, 34.5), (200.2, 34.2), (200.8, 0)]), 0.6)
+    for k in range(5):                                      # the louvres over the rear window
+        y = 179 + k * 4
+        hw = 31 + (y - 176) * 0.28
+        paint(img, (58, 62, 70), mask(sym([(y, 0), (y, hw - 2), (y + 1.6, hw - 1.6), (y + 1.6, 0)])))
+    # the boot lid and its carbon spoiler
+    paint(img, CARBON, mask(sym([(229, 0), (229.4, 41), (233.6, 41.5), (234, 0)])))
 
-    # the wipers, resting at the windscreen's foot
-    for x0, x1 in ((-25, -3), (2, 24)):
-        paint(img, (12, 13, 15), mask(line=[(CX + x0, 101.8), (CX + x1, 100.6)], width=0.7))
-
-    # the doors: shut lines and handles; the fuel flap on the right
+    # the mirrors, flat grey on dark arms
     for side in (-1, 1):
-        outline(img, [(CX + side * 44.6, 104), (CX + side * 38.5, 104)], 0.5, alpha=0.7, closed=False)
-        outline(img, [(CX + side * 45.6, 157), (CX + side * 38.5, 157)], 0.5, alpha=0.7, closed=False)
-        paint(img, (70, 74, 80), mask(line=[(CX + side * 44.4, 141), (CX + side * 44.4, 147)], width=0.8))
-    paint(img, (150, 155, 160), mask(ellipse=[CX + 44, 170, CX + 49, 178]), 0.9)
+        paint(img, (30, 32, 36), mask([(CX + side * 47, 101), (CX + side * 52, 102), (CX + side * 52, 105.5), (CX + side * 47, 106.5)]))
+        paint(img, GREY, mask([(CX + side * 51.5, 99.5), (CX + side * 57, 100.5), (CX + side * 57.5, 106), (CX + side * 51.5, 107)]))
 
-    # the boot: its shut line, the carbon spoiler on its edge
-    outline(img, [(CX - 34.5, 204), (CX, 205.8), (CX + 34.5, 204)], 0.45, alpha=0.6, closed=False)
-    spoiler = [(CX - 37, 231.6), (CX, 233.6), (CX + 37, 231.6), (CX + 36, 235.8), (CX, 237.8), (CX - 36, 235.8)]
-    paint(img, CARBON, mask(spoiler))
-    paint(img, (82, 84, 90), mask(line=[(CX - 33, 232.6), (CX, 234.4), (CX + 33, 232.6)], width=0.5), 0.8)
-    outline(img, spoiler, 0.45)
-
-    # the tail lights: dark lenses round the rear corners, the red strip inside, glowing
-    for side in (-1, 1):
-        lens = [(CX + side * 27, 243), (CX + side * 41, 240.4), (CX + side * 47.5, 230), (CX + side * 46, 226),
-                (CX + side * 39, 236.5), (CX + side * 27, 239.6)]
-        paint(img, (34, 12, 14), mask(lens))
-        tl = [(CX + side * 29, 241.4), (CX + side * 40.4, 238.6), (CX + side * 46.2, 229.4)]
-        paint(img, TAIL, mask(line=tl, width=2.6, blur=1.1), 0.9)
-        paint(img, (255, 120, 120), mask(line=tl, width=0.9))
-        outline(img, lens, 0.45)
-
-    # the diffuser and the four exhaust tips under the tail
-    paint(img, CARBON, mask(sym([(243.8, 30), (247.6, 26), (248, 0)])))
-    for x in (-22, -14.5, 14.5, 22):
-        paint(img, (60, 62, 68), mask(ellipse=[CX + x - 3, 244.6, CX + x + 3, 249.4]))
-        paint(img, (10, 10, 12), mask(ellipse=[CX + x - 1.8, 245.6, CX + x + 1.8, 248.6]))
-
-    # the mirrors: grey caps on black arms, by the windscreen's foot
-    for side in (-1, 1):
-        arm = [(CX + side * 43, 101), (CX + side * 49.5, 102), (CX + side * 49.5, 106), (CX + side * 43, 107)]
-        paint(img, (26, 28, 32), mask(arm))
-        cap = [(CX + side * 48.5, 99.4), (CX + side * 56.4, 100.8), (CX + side * 57.6, 104.6), (CX + side * 56, 108.6),
-               (CX + side * 48.5, 108.2)]
-        paint(img, GREY, mask(cap))
-        paint(img, GREY_LIGHT, mask(line=[(CX + side * 50, 101.4), (CX + side * 55.5, 102.4)], width=1.0, blur=0.4), 0.8)
-        outline(img, cap, 0.5)
-
-    # last, the body's own outline, a touch heavier than the panel lines
-    outline(img, body_poly, 0.8)
+    # one soft diagonal reflection across the whole car, then the thin light edge round the body
+    sheen = mask([(CX - 60, 150), (CX + 60, 60), (CX + 60, 100), (CX - 60, 190)], blur=6)
+    paint(img, (255, 255, 255), sheen, 0.16, clip=body)
+    paint(img, EDGE, ImageChops.subtract(body, mask(sym([(y, w - 0.9) for y, w in BODY]))), 0.9)
+    for poly in (ws, rw):
+        outline(img, poly, 0.45, colour=(150, 160, 172), alpha=0.6)
 
     out = img.resize((W, H), Image.LANCZOS)
     os.makedirs(os.path.dirname(OUT_PNG), exist_ok=True)
