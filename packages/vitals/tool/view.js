@@ -92,10 +92,6 @@
             var v = vals[g.key];
             u[UNI[g.key]] = [frac(v, g), v === null ? 0 : 1, v !== null && v >= s[WARN_KEY[g.key]] ? 1 : 0];
         });
-        L.corners.forEach(function (c) {
-            var t = tyresOk && d.tyreT && num(d.tyreT[c.key]) ? d.tyreT[c.key] : null;
-            u['u_t' + c.key] = tyreColour(t);
-        });
 
         var f = [];
         var field = function (id, tex, style, x, y, align, text, spacing, suffix) {
