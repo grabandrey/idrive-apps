@@ -80,15 +80,20 @@ assert.ok(Math.abs(decode.tyrePressures({ actualValuePressureTyreFLH: 2400 }, 'K
 
 /* ---- the view ---- */
 const now = 100000;
-const data = { coolant: 120, oil: 100, gearbox: 125, gearboxAt: now, tyreT: { FL: 10, FR: 50, RL: 80, RR: 99 }, tyreP: { FL: 2.4, FR: 2.4, RL: 2.6, RR: 2.6 },
+const data = { coolant: 120, oil: 100, boost: 1.24, boostAt: now, gearbox: 125, gearboxAt: now, tyreT: { FL: 10, FR: 50, RL: 80, RR: 99 }, tyreP: { FL: 2.4, FR: 2.4, RL: 2.6, RR: 2.6 },
     carTemp: 'C', carPress: 'BAR', engineAt: now, tyresAt: now };
 let v = view.compose(svc.normalize({}), data, now);
 const field = (id) => v.fields.find((f) => f.id === id).text;
+const fieldOf0 = (id) => v.fields.find((f) => f.id === id);
 assert.strictEqual(field('coolant.value'), '120');
 assert.deepStrictEqual(v.uniforms.u_cool.slice(1), [1, 1], 'coolant over 115: warned');
 assert.deepStrictEqual(v.uniforms.u_oil.slice(1), [1, 0]);
-assert.deepStrictEqual(v.uniforms.u_gbox.slice(1), [1, 1], 'gearbox over 120: warned');
-assert.strictEqual(field('gearbox.value'), '125');
+assert.deepStrictEqual(v.uniforms.u_boost.slice(1), [1, 0], 'boost: shown, never warned');
+assert.ok(Math.abs(v.uniforms.u_boost[0] - 0.62) < 1e-9, 'boost 1.24 of 2 bar');
+assert.strictEqual(v.uniforms.u_warnAt[2], 2, 'boost has no warn tick');
+assert.deepStrictEqual([fieldOf0('boost.value').text, fieldOf0('boost.value').suffix.text, fieldOf0('boost.value').align], ['1.2', 'bar', 'center']);
+assert.deepStrictEqual([fieldOf0('coolant.value').suffix.text, fieldOf0('oil.label').text], ['°C', 'ENGINE OIL']);
+assert.ok(!v.fields.some((f) => /^gearbox\./.test(f.id)), 'no gearbox gauge on the widget');
 const fieldOf = (id) => v.fields.find((f) => f.id === id);
 assert.deepStrictEqual([fieldOf('tyre.FL.t').text, fieldOf('tyre.FL.t').suffix.text], ['10', '°C'], 'the unit next to the tyre');
 assert.deepStrictEqual([fieldOf('tyre.RR.p').text, fieldOf('tyre.RR.p').suffix.text], ['2.6', 'bar']);
@@ -100,12 +105,14 @@ assert.strictEqual(field('coolant.value'), '248');
 assert.strictEqual(field('tyre.FL.p'), '35');
 assert.strictEqual(v.fields.find((f) => f.id === 'tyre.FL.p').suffix.text, 'psi');
 assert.strictEqual(v.fields.find((f) => f.id === 'tyre.FL.t').suffix.text, '°F');
+assert.deepStrictEqual([field('boost.value'), v.fields.find((f) => f.id === 'boost.value').suffix.text], ['18', 'psi']);
 v = view.compose(svc.normalize({}), data, now + 20000);
 assert.strictEqual(field('coolant.value'), '– –', 'stale engine data shows dashes');
 assert.strictEqual(field('tyre.FL.t'), '10', 'tyre data lasts longer');
-assert.strictEqual(field('gearbox.value'), '125', 'gearbox data lasts a minute');
+assert.strictEqual(field('boost.value'), '– –', 'stale boost shows dashes');
+assert.strictEqual(v.gearboxOk, true, 'gearbox data (the app shows it) lasts a minute');
 v = view.compose(svc.normalize({}), data, now + 70000);
-assert.strictEqual(field('gearbox.value'), '– –');
+assert.strictEqual(v.gearboxOk, false);
 
 /* the text: a unit drawn right after its number, in one box */
 const { TextCanvas } = require(path.join(__dirname, '../../tool/text.js'));
@@ -150,9 +157,26 @@ assert.strictEqual(got.length, 1, 'and stays hidden');
 
 /* the gearbox value stays while the engine data is live, even when the car sends it rarely */
 const gd = { coolant: 80, oil: 90, gearbox: 70, engineAt: now + 300000, gearboxAt: now };
-const gf = (v2) => v2.fields.find((f) => f.id === 'gearbox.value').text;
-assert.strictEqual(gf(view.compose(svc.normalize({}), gd, now + 300000)), '70');
-assert.strictEqual(gf(view.compose(svc.normalize({}), gd, now + 700000)), '– –');
+assert.strictEqual(view.compose(svc.normalize({}), gd, now + 300000).gearboxOk, true);
+assert.strictEqual(view.compose(svc.normalize({}), gd, now + 700000).gearboxOk, false);
+
+/* boost: the sport displays' value in bar, from the car's unit */
+assert.strictEqual(decode.boost({ displayBoostPressure: 124 }, 'BAR'), 1.24);
+assert.ok(Math.abs(decode.boost({ displayBoostPressure: 180 }, 'PSI') - 18 / 14.5038) < 1e-9);
+assert.strictEqual(decode.boost({ displayBoostPressure: 255 }, 'BAR'), null);
+assert.strictEqual(decode.boost({}, 'BAR'), null);
+assert.deepStrictEqual(svc.cleanData({ boost: 1.3 }, 5), { boost: 1.3, boostAt: 5 });
+assert.deepStrictEqual(svc.cleanData({ boost: 40 }, 5), { boost: null, boostAt: 5 });
+
+/* the three gauges in one row, inside the widget and apart */
+const G = layout.dial, rows = layout.gauges;
+assert.deepStrictEqual(rows.map((g) => g.key), ['coolant', 'oil', 'boost']);
+rows.forEach((g, i) => {
+    assert.strictEqual(g.cy, rows[0].cy, 'one row');
+    assert.ok(g.cx - G.r - G.w / 2 - 6 >= 0 && g.cx + G.r + G.w / 2 + 6 <= layout.W, g.key + ' inside');
+    if (i) assert.ok(g.cx - rows[i - 1].cx > 2 * (G.r + G.w / 2 + 6), g.key + ' apart from the one before');
+});
+assert.ok(rows[0].cy + G.labelDy + 8 < layout.divider.y, 'the names above the divider');
 
 /* the layout fits the layer */
 assert.ok(layout.tyre.yRear + layout.tyreText.dyP + 12 < layout.H - 20, 'room at the bottom');

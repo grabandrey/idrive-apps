@@ -3,8 +3,8 @@
  * compose() returns the shader's uniforms and the text fields (view -> pixels is text.js).
  *
  * Car data, as the Vitals app sends it (all metric, null = not known):
- *   { coolant: C, oil: C, gearbox: C, tyreT: { FL, FR, RL, RR } C, tyreP: { FL, ... } bar,
- *     carTemp: 'C' | 'F', carPress: 'BAR' | 'KPA' | 'PSI', engineAt: ms, gearboxAt: ms, tyresAt: ms }
+ *   { coolant: C, oil: C, boost: bar (over the outside air), gearbox: C, tyreT: { FL, FR, RL, RR } C, tyreP: { FL, ... } bar,
+ *     carTemp: 'C' | 'F', carPress: 'BAR' | 'KPA' | 'PSI', engineAt: ms, boostAt: ms, gearboxAt: ms, tyresAt: ms }
  *
  * Works in Node (module.exports) and in a browser (window.VITALS_VIEW).
  */
@@ -14,6 +14,7 @@
     var ENGINE_STALE_MS = 15000;     // CDS sends often; a quiet one means the car is off
     var GEARBOX_STALE_MS = 60000;    // BasicDataSet comes less often...
     var GEARBOX_HOLD_MS = 600000;    // ...and on some cars only when the value changes: held while the engine is live
+    var BOOST_STALE_MS = 15000;      // the sport displays' data comes as often as the engine's
     var TYRES_STALE_MS = 180000;     // TPMS answers every few seconds at best, and only while rolling on some cars
 
     var ACCENTS = {
@@ -22,8 +23,8 @@
         white:     { a: [0.55, 0.57, 0.62], b: [0.96, 0.96, 0.98] },
     };
     var RED = [0.90, 0.17, 0.12];
-    var WARN_KEY = { coolant: 'coolantWarn', oil: 'oilWarn', gearbox: 'gearboxWarn' };
-    var UNI = { coolant: 'u_cool', oil: 'u_oil', gearbox: 'u_gbox' };
+    var WARN_KEY = { coolant: 'coolantWarn', oil: 'oilWarn' };      // boost has no warn point
+    var UNI = { coolant: 'u_cool', oil: 'u_oil', boost: 'u_boost' };
 
     /* tyre temperature bands, C: cold, normal, warm, hot */
     function tyreColour(c) {
@@ -49,6 +50,13 @@
         if (u === 'kPa') return String(Math.round(bar * 100));
         return bar.toFixed(1);
     }
+    /* boost in the pressure unit: bar with one decimal, psi and kPa whole */
+    function fmtBoost(bar, u) {
+        if (!num(bar)) return '– –';
+        if (u === 'psi') return String(Math.round(bar * 14.5038));
+        if (u === 'kPa') return String(Math.round(bar * 100));
+        return (Math.round(bar * 10) / 10).toFixed(1);
+    }
     function frac(c, g) {
         if (!num(c)) return 0;
         return Math.max(0, Math.min(1, (c - g.min) / (g.max - g.min)));
@@ -63,9 +71,10 @@
             coolant: 40 + 68 * warm + 3 * Math.sin(now / 4000),
             oil: 35 + 82 * warm + (t > 40 ? 22 * (t - 40) / 20 : 0),
             gearbox: 30 + 58 * Math.min(1, t / 35) + (t > 40 ? 10 * (t - 40) / 20 : 0),
+            boost: t > 40 ? 0.2 + 1.5 * Math.abs(Math.sin(now / 1800)) : 0.1 + 0.25 * Math.abs(Math.sin(now / 2500)),
             tyreT: { FL: tyre(4, 0), FR: tyre(9, 1), RL: tyre(-2, 2), RR: tyre(1, 3) },
             tyreP: { FL: 2.3 + 0.3 * warm, FR: 2.3 + 0.32 * warm, RL: 2.5 + 0.3 * warm, RR: 2.5 + 0.28 * warm },
-            carTemp: 'C', carPress: 'BAR', engineAt: now, gearboxAt: now, tyresAt: now,
+            carTemp: 'C', carPress: 'BAR', engineAt: now, boostAt: now, gearboxAt: now, tyresAt: now,
         };
     }
 
@@ -75,7 +84,9 @@
         var engineOk = num(d.engineAt) && now - d.engineAt < ENGINE_STALE_MS;
         var gearboxOk = num(d.gearboxAt) && (now - d.gearboxAt < GEARBOX_STALE_MS || (engineOk && now - d.gearboxAt < GEARBOX_HOLD_MS));
         var tyresOk = num(d.tyresAt) && now - d.tyresAt < TYRES_STALE_MS;
+        var boostOk = num(d.boostAt) && now - d.boostAt < BOOST_STALE_MS;
         var vals = {
+            boost: boostOk && num(d.boost) ? d.boost : null,
             coolant: engineOk && num(d.coolant) ? d.coolant : null,
             oil: engineOk && num(d.oil) ? d.oil : null,
             gearbox: gearboxOk && num(d.gearbox) ? d.gearbox : null,
@@ -86,11 +97,12 @@
         var u = {
             u_size: [L.W, L.H],
             u_accA: acc.a, u_accB: acc.b,
-            u_warnAt: L.gauges.map(function (g) { return frac(s[WARN_KEY[g.key]], g); }),
+            /* the warn points as fractions of each ring; 2: none */
+            u_warnAt: L.gauges.map(function (g) { return WARN_KEY[g.key] ? frac(s[WARN_KEY[g.key]], g) : 2; }),
         };
         L.gauges.forEach(function (g) {
-            var v = vals[g.key];
-            u[UNI[g.key]] = [frac(v, g), v === null ? 0 : 1, v !== null && v >= s[WARN_KEY[g.key]] ? 1 : 0];
+            var v = vals[g.key], w = WARN_KEY[g.key] ? s[WARN_KEY[g.key]] : null;
+            u[UNI[g.key]] = [frac(v, g), v === null ? 0 : 1, v !== null && num(w) && v >= w ? 1 : 0];
         });
 
         var f = [];
@@ -99,11 +111,13 @@
         };
         /* a unit right after its number, fainter so it reads grey */
         var unit = function (style, text, gap) { return { style: style, text: text, gap: gap, dim: 0.6 }; };
-        var B = L.bar;
+        /* each gauge: its value in the middle with its unit after it, centred as one; its name in the opening */
+        var G = L.dial;
         L.gauges.forEach(function (g) {
-            field(g.key + '.label', 'L', 'label', B.x0, g.y, 'left', g.label, 2.2);
-            field(g.key + '.value', 'V', 'value', B.valueX, g.y + B.dy + B.valueDy, 'right', fmtTemp(vals[g.key], tu));
-            field(g.key + '.unit', 'L', 'unit', B.unitX, g.y + B.dy + B.valueDy, 'left', '°' + tu);
+            var boost = g.key === 'boost';
+            field(g.key + '.value', 'V', 'value', g.cx, g.cy + G.valueDy, 'center', boost ? fmtBoost(vals.boost, pu) : fmtTemp(vals[g.key], tu), 0,
+                unit('unit', boost ? pu : '°' + tu, 4));
+            field(g.key + '.label', 'L', 'label', g.cx, g.cy + G.labelDy, 'center', g.label, 2.2);
         });
         field('tyres.head', 'L', 'label', L.divider.x0, L.tyreHead.y, 'left', 'TYRES', 2.2);
         var T = L.tyre, TT = L.tyreText;
@@ -117,10 +131,10 @@
             field('tyre.' + c.key + '.p', 'V', 'tyreP', x, c.y + TT.dyP, al, s.pressures ? fmtPress(p, pu) : '', 0,
                 unit('tyreUnit', pu, 6));
         });
-        return { uniforms: u, fields: f, demo: !!s.demo, engineOk: engineOk, gearboxOk: gearboxOk, tyresOk: tyresOk };
+        return { uniforms: u, fields: f, demo: !!s.demo, engineOk: engineOk, boostOk: boostOk, gearboxOk: gearboxOk, tyresOk: tyresOk };
     }
 
-    var API = { compose: compose, demoData: demoData, tyreColour: tyreColour, fmtTemp: fmtTemp, fmtPress: fmtPress,
+    var API = { compose: compose, demoData: demoData, tyreColour: tyreColour, fmtTemp: fmtTemp, fmtPress: fmtPress, fmtBoost: fmtBoost,
         frac: frac, ACCENTS: ACCENTS, RED: RED, ENGINE_STALE_MS: ENGINE_STALE_MS, GEARBOX_STALE_MS: GEARBOX_STALE_MS,
         TYRES_STALE_MS: TYRES_STALE_MS };
     if (typeof module !== 'undefined' && module.exports) module.exports = API;

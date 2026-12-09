@@ -30,7 +30,7 @@ const FONT = require('./font.js');
 const { TextCanvas } = require('./text.js');
 const CAR = require('./car.js');
 
-const VERSION = '1.4.2';
+const VERSION = '1.5.0';
 const CLIENT = process.env.CLUSTER_RENDER_CLIENT || '/var/opt/cluster-render/current/cluster_render_client.js';
 const DATA_DIR = process.env.VITALS_DATA || '/var/opt/ida-vitals-cluster';
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
@@ -92,6 +92,7 @@ function cleanData(d, now) {
     const out = {};
     if ('coolant' in d || 'oil' in d) { out.coolant = t(d.coolant, -40, 200); out.oil = t(d.oil, -40, 200); out.engineAt = now; }
     if ('gearbox' in d) { out.gearbox = t(d.gearbox, -40, 200); out.gearboxAt = now; }
+    if ('boost' in d) { out.boost = t(d.boost, -1.5, 5); out.boostAt = now; }
     if ('tyreT' in d) { out.tyreT = four(d.tyreT, -40, 200); out.tyresAt = now; }
     if ('tyreP' in d) { out.tyreP = four(d.tyreP, 0, 10); out.tyresAt = now; }
     if (d.carTemp === 'C' || d.carTemp === 'F') out.carTemp = d.carTemp;
@@ -145,7 +146,7 @@ function main() {
     try { if (!fs.existsSync(SETTINGS_FILE)) saveSettings(normalize({})); } catch (e) { log('could not write default settings: ' + e.message); }
     let S = loadSettings();
     let car = {};
-    const status = { version: VERSION, renderer: 'connecting', target: S.target, layer: 'none', engine: false, gearbox: false, tyres: false };
+    const status = { version: VERSION, renderer: 'connecting', target: S.target, layer: 'none', engine: false, boost: false, gearbox: false, tyres: false };
 
     let ClusterRender;
     try { ClusterRender = require(CLIENT).ClusterRender; } catch (e) {
@@ -196,7 +197,7 @@ function main() {
     function render(whole) {
         if (!layer) return;
         const v = view.compose(S, car, Date.now());
-        status.engine = v.engineOk; status.gearbox = v.gearboxOk; status.tyres = v.tyresOk;
+        status.engine = v.engineOk; status.boost = v.boostOk; status.gearbox = v.gearboxOk; status.tyres = v.tyresOk;
         Object.keys(v.uniforms).forEach((n) => {
             const vals = v.uniforms[n], key = vals.map((x) => x.toFixed(4)).join(' ');
             if (lastUni[n] === key) return;

@@ -59,11 +59,11 @@ try {
 
 /* fixed states for screenshots: ?still&state=warm|cold|hot|nodata (&bg=checker: show the transparency) */
 function stillData(state, now) {
-  const base = { carTemp: 'C', carPress: 'BAR', engineAt: now, gearboxAt: now, tyresAt: now };
+  const base = { carTemp: 'C', carPress: 'BAR', engineAt: now, boostAt: now, gearboxAt: now, tyresAt: now };
   if (state === 'nodata') return {};
-  if (state === 'cold') return Object.assign(base, { coolant: 52, oil: 41, gearbox: 28, tyreT: { FL: 9, FR: 10, RL: 8, RR: 9 }, tyreP: { FL: 2.2, FR: 2.2, RL: 2.4, RR: 2.4 } });
-  if (state === 'hot') return Object.assign(base, { coolant: 112, oil: 141, gearbox: 124, tyreT: { FL: 97, FR: 88, RL: 79, RR: 72 }, tyreP: { FL: 2.8, FR: 2.7, RL: 2.9, RR: 2.9 } });
-  return Object.assign(base, { coolant: 92, oil: 104, gearbox: 81, tyreT: { FL: 41, FR: 43, RL: 37, RR: 38 }, tyreP: { FL: 2.4, FR: 2.4, RL: 2.6, RR: 2.6 } });
+  if (state === 'cold') return Object.assign(base, { coolant: 52, oil: 41, boost: 0.0, gearbox: 28, tyreT: { FL: 9, FR: 10, RL: 8, RR: 9 }, tyreP: { FL: 2.2, FR: 2.2, RL: 2.4, RR: 2.4 } });
+  if (state === 'hot') return Object.assign(base, { coolant: 112, oil: 141, boost: 1.7, gearbox: 124, tyreT: { FL: 97, FR: 88, RL: 79, RR: 72 }, tyreP: { FL: 2.8, FR: 2.7, RL: 2.9, RR: 2.9 } });
+  return Object.assign(base, { coolant: 92, oil: 104, boost: 0.8, gearbox: 81, tyreT: { FL: 41, FR: 43, RL: 37, RR: 38 }, tyreP: { FL: 2.4, FR: 2.4, RL: 2.6, RR: 2.6 } });
 }
 
 if (ok) {

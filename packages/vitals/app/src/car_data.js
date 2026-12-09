@@ -17,6 +17,7 @@ const IF_CDS = 'de.bmw.infotainment.vehicle.CDS';
 const IF_TPMS = 'de.bmw.infotainment.vehicle.TPMS';
 const IF_VEHICLE = 'de.bmw.infotainment.vehicle.Vehicle';
 const IF_BASIC = 'de.bmw.infrastructure.analytics.BasicDataSet';
+const IF_FES = 'de.bmw.infotainment.drivingexcitement.FES';
 const TPMS_POLL_MS = 5000;
 const STUCK_RISE = 25;              // C of engine oil warming with a gearbox value that never moved
 
@@ -35,6 +36,8 @@ class CarData extends EventEmitter {
         this.stopped = false;
         this.gearbox = { first: null, oilAtFirst: null, moved: false, stuck: false, logged: 0 };
         this.oil = null;                    // the latest engine oil temperature, C
+        this.boostLogged = 0;
+        this.boostLast = undefined;
     }
 
     start() {
@@ -62,6 +65,15 @@ class CarData extends EventEmitter {
         step(() => this._watch(IF_BASIC, '1', {
             basicDataSet: (v) => this._gearbox(v),
         }, 0, ['basicDataSet']));
+        // turbo boost, as the sport displays show it
+        step(() => this._watch(IF_FES, '1', {
+            statusSwitchDriveDynamicSport2: (v) => {
+                const raw = v && v.displayBoostPressure;
+                if (this.boostLogged < 20 && raw !== this.boostLast) { this.boostLogged++; this.log.info('boost raw ' + raw); }
+                this.boostLast = raw;
+                this.emit('data', { boost: decode.boost(v, this.units.carPress) });
+            },
+        }));
         step(() => this._watch(IF_TPMS, '1', {
             statusTyreTemperature: (v) => { this.raw.tyreT = v; this._tyres(); },
             statusTyrePressure: (v) => { this.raw.tyreP = v; this._tyres(); },

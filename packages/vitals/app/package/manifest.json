@@ -122,6 +122,14 @@
         "basicDataSet": "s"
       }
     },
+    "de.bmw.infotainment.drivingexcitement.FES": {
+      "instances": [
+        "1"
+      ],
+      "attributes": {
+        "statusSwitchDriveDynamicSport2": "rs"
+      }
+    },
     "de.bmw.infotainment.personalization.SessionManager": "*"
   },
   "services": {

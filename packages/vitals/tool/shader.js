@@ -1,14 +1,14 @@
 /*
  * Vitals: the fragment shader cluster-render runs for the widget (an `effect` layer,
  * GLSL ES 1.00, `varying vec2 v_uv` with its origin top-left). It draws every shape:
- * the three temperature bars, the divider and the car seen from above; the text comes from two
+ * the three round gauges (water, engine oil, boost), the divider and the car seen from above; the text comes from two
  * 8-bit textures text.js fills (u_texV: values in white, u_texL: labels in grey).
  * The geometry comes from layout.js, written into the source as constants.
  *
  * The widget has no backdrop: alpha is 0 wherever nothing is drawn.
  *
- * Uniforms (view.js): u_size, u_accA/u_accB (the fill's two ends), u_cool/u_oil/u_gbox
- * (fraction, valid, warn), u_warnAt (the warn points as fractions), samplers u_texV and u_texL
+ * Uniforms (view.js): u_size, u_accA/u_accB (the fill's two ends), u_cool/u_oil/u_boost
+ * (fraction, valid, warn), u_warnAt (the warn points as fractions, 2 for none), samplers u_texV and u_texL
  * (text) and u_car (the car seen from above).
  *
  * Works in Node (module.exports) and in a browser (window.VITALS_SHADER).
@@ -19,14 +19,14 @@
     function f(n) { var s = String(n); return s.indexOf('.') < 0 && s.indexOf('e') < 0 ? s + '.0' : s; }
     function v2(x, y) { return 'vec2(' + f(x) + ', ' + f(y) + ')'; }
 
-    var UNI = { coolant: 'u_cool', oil: 'u_oil', gearbox: 'u_gbox' };
-    var WARN = { coolant: 'x', oil: 'y', gearbox: 'z' };
+    var UNI = { coolant: 'u_cool', oil: 'u_oil', boost: 'u_boost' };
+    var WARN = { coolant: 'x', oil: 'y', boost: 'z' };
 
     function build() {
-        var B = L.bar, D = L.divider;
-        var bar = function (g) {
-            var segs = (g.max - g.min) / B.step;
-            return '    bar(p, ' + f(g.y + B.dy) + ', ' + f((B.x1 - B.x0) / segs) + ', ' + UNI[g.key] + ', u_warnAt.' + WARN[g.key] + ', col, a);';
+        var G = L.dial, D = L.divider;
+        var dial = function (g) {
+            var segs = Math.round((g.max - g.min) / g.step);
+            return '    dial(p - ' + v2(g.cx, g.cy) + ', ' + f(segs) + ', ' + UNI[g.key] + ', u_warnAt.' + WARN[g.key] + ', col, a);';
         };
         return [
             'precision mediump float;',
@@ -36,17 +36,18 @@
             'uniform vec3 u_accB;',
             'uniform vec3 u_cool;',
             'uniform vec3 u_oil;',
-            'uniform vec3 u_gbox;',
+            'uniform vec3 u_boost;',
             'uniform vec3 u_warnAt;',
             'uniform sampler2D u_texV;',
             'uniform sampler2D u_texL;',
             'uniform sampler2D u_car;',
             '',
-            'const float X0 = ' + f(B.x0) + ';',
-            'const float X1 = ' + f(B.x1) + ';',
-            'const float HH = ' + f(B.hh) + ';',
-            'const float SLANT = ' + f(Math.round(Math.tan(B.slant * Math.PI / 180) * 10000) / 10000) + ';',
-            'const float GAP = ' + f(B.gap) + ';',
+            'const float R = ' + f(G.r) + ';',
+            'const float RW = ' + f(G.w / 2) + ';',
+            'const float START = ' + f(G.start) + ';',
+            'const float SWEEP = ' + f(G.sweep) + ';',
+            'const float ARC = ' + f(G.r * G.sweep * Math.PI / 180) + ';            /* the length of the ring, px */',
+            'const float GAP = ' + f(G.gap) + ';',
             'const vec3 TRACK = vec3(0.150, 0.158, 0.178);',
             'const vec3 RED = vec3(0.90, 0.17, 0.12);',
             '',
@@ -57,35 +58,36 @@
             '    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;',
             '}',
             '',
-            '/* a temperature bar of slanted segments: track, fill (accent, all red when warned), warn tick and zone.',
-            '   Everything is worked out on x sheared back by the slant, so every edge leans forward. */',
-            'void bar(vec2 p, float y, float seg, vec3 g, float warnAt, inout vec3 col, inout float a) {',
-            '    if (abs(p.y - y) > HH + 10.0 || p.x < X0 - 16.0 || p.x > X1 + 16.0) return;',
-            '    vec2 s = vec2(p.x + (p.y - y) * SLANT, p.y);',
-            '    float k = 1.0 / sqrt(1.0 + SLANT * SLANT);         /* sheared x distances -> true distances */',
-            '    float t = (s.x - X0) / (X1 - X0);',
-            '    float d = max((abs(s.x - (X0 + X1) * 0.5) - (X1 - X0) * 0.5) * k, abs(p.y - y) - HH);',
-            '    /* a gap at every step, slanted with the segments */',
-            '    float sx = mod(s.x - X0 + GAP * 0.5, seg);',
-            '    float gap = (s.x > X0 + GAP && s.x < X1 - GAP) ? 1.0 - smoothstep(GAP - 0.6, GAP + 0.6, sx) : 0.0;',
-            '    float m = aa(d) * (1.0 - gap);',
+            '/* a round gauge centred at q = 0: a 270-degree ring of segments (track), its fill (the accent,',
+            '   all red when warned) with a soft glow at its end, the warn tick and a thin red arc beyond it.',
+            '   Distances are worked out along the ring (u: px from its start) and across it (rr - R). */',
+            'void dial(vec2 q, float segs, vec3 g, float warnAt, inout vec3 col, inout float a) {',
+            '    float rr = length(q);',
+            '    if (rr < R - RW - 14.0 || rr > R + RW + 14.0) return;',
+            '    float th = degrees(atan(q.y, q.x));                    /* y down: clockwise */',
+            '    float deg = mod(th - START + 765.0, 360.0) - 45.0;      /* -45 .. 315: the opening split at its middle */',
+            '    float u = radians(deg) * R;',
+            '    float dr = abs(rr - R) - RW;',
+            '    float m = aa(max(dr, max(-u, u - ARC)));',
+            '    float seg = ARC / segs;',
+            '    float su = mod(u + GAP * 0.5, seg);',
+            '    float gap = (u > GAP && u < ARC - GAP) ? 1.0 - smoothstep(GAP - 0.6, GAP + 0.6, su) : 0.0;',
+            '    m *= 1.0 - gap;',
             '    over(col, a, TRACK, m * 0.9);',
+            '    float t = u / ARC;',
             '    if (g.y > 0.5 && g.x > 0.002) {',
-            '        float fx = X0 + g.x * (X1 - X0);',
             '        vec3 fill = g.z > 0.5 ? RED : mix(u_accA, u_accB, clamp(t / max(g.x, 0.001), 0.0, 1.0));',
-            '        float fm = m * aa((s.x - fx) * k);',
-            '        over(col, a, fill, fm);',
-            '        /* a soft glow round the fill end */',
-            '        float glow = exp(-max(length(vec2(max(s.x - fx, 0.0), (p.y - y) * 1.4)) - HH, 0.0) / 6.0) * 0.45 * (1.0 - aa(d));',
-            '        over(col, a, fill, glow * step(X0, s.x) * step(s.x, X1 + 12.0));',
+            '        float fu = g.x * ARC;',
+            '        over(col, a, fill, m * aa(u - fu));',
+            '        float glow = exp(-max(length(vec2(max(u - fu, 0.0), (rr - R) * 1.3)) - RW, 0.0) / 6.0) * 0.45 * (1.0 - aa(max(dr, -u)));',
+            '        over(col, a, fill, glow * step(0.0, u) * step(u, fu + 14.0));',
             '    }',
-            '    /* the warn zone: a thin line under the bar from the warn point on */',
-            '    float wx = X0 + warnAt * (X1 - X0);',
-            '    float ly = y + HH + 4.0;',
-            '    float lx = p.x + (ly - y) * SLANT;',
-            '    if (lx >= wx && lx <= X1) over(col, a, RED * 0.85, aa(abs(p.y - ly) - 0.75));',
-            '    /* the warn point: a tick across the bar, slanted like it */',
-            '    over(col, a, RED, aa(max(abs(s.x - wx) * k - 1.0, abs(p.y - y) - HH - 5.0)) * 0.95);',
+            '    if (warnAt <= 1.0) {',
+            '        float wu = warnAt * ARC;',
+            '        float ro = R + RW + 5.0;',
+            '        if (u >= wu && u <= ARC) over(col, a, RED * 0.85, aa(abs(rr - ro) - 0.9));',
+            '        over(col, a, RED, aa(max(abs(u - wu) - 1.2, abs(rr - R - 2.5) - RW - 3.5)) * 0.95);',
+            '    }',
             '}',
             '',
             'void main() {',
@@ -93,7 +95,7 @@
             '    vec3 col = vec3(0.0);',
             '    float a = 0.0;',
             '',
-            L.gauges.map(bar).join('\n'),
+            L.gauges.map(dial).join('\n'),
             '',
             '    /* the divider, fading at its ends */',
             '    float dx = clamp(min(p.x - ' + f(D.x0) + ', ' + f(D.x1) + ' - p.x) / 60.0, 0.0, 1.0);',
@@ -109,8 +111,7 @@
             '    float tv = texture2D(u_texV, v_uv).r;',
             '    vec3 vc = vec3(0.97);',
             L.gauges.map(function (g) {
-                var cy = g.y + B.dy;
-                return '    if (' + UNI[g.key] + '.z > 0.5 && p.x > ' + f(B.x1 + 20) + ' && p.y > ' + f(cy - B.hh - 8) + ' && p.y < ' + f(cy + B.hh + 8) + ') vc = vec3(1.0, 0.42, 0.36);';
+                return '    if (' + UNI[g.key] + '.z > 0.5 && length(p - ' + v2(g.cx, g.cy) + ') < ' + f(G.r - G.w / 2 - 2) + ') vc = vec3(1.0, 0.42, 0.36);';
             }).join('\n'),
             '    over(col, a, vc, tv);',
             '',

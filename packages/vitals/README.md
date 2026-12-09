@@ -1,17 +1,18 @@
-# Vitals: water, oil, gearbox and tyre temperatures in the iDrive 8 cluster
+# Vitals: water and oil temperature, turbo boost and tyres in the iDrive 8 cluster
 
 A cluster widget for BMW iDrive 8, styled to match the car's own displays, installed from **MGU Store**.
 
 ![Vitals widget](tool/preview.png)
 
-- **Water**, **engine oil** and **gearbox oil** temperature on bars of forward-slanted segments, like the
-  iDrive 8 cluster's own gauges, with a blue fill. A bar turns red once its temperature passes a warning point you choose (the red tick).
+- **Water** and **engine oil** temperature and **turbo boost** on three round gauges in one row: rings of segments
+  with a blue fill, the value in the middle. A temperature gauge turns red once it passes a warning point you choose
+  (the red tick). Boost (0 to 2 bar on the ring) is the value the car's sport displays show, in your pressure unit.
 - **Your car from above**, flat and geometric in the style of the cluster's own tyre-pressure picture (our own
   drawing, not BMW's artwork), in the M2's colours: Brooklyn Grey, black roof, matte bonnet with its red pinstripe,
   carbon spoiler and splitter, yellow daytime lights, red tail lights.
 - **Tyres**: each tyre's temperature and pressure beside its wheel, each with its unit.
 - °C / °F and bar / psi / kPa follow the car's own unit settings, or you can pick them yourself.
-- **No background of its own**: everything between the bars, tyres and numbers is transparent.
+- **No background of its own**: everything between the gauges, the car and the numbers is transparent.
 - Its own **Vitals** entry in the cluster's widget menu, with no backdrop of the cluster's own behind it (no dark
   square or outline in any view, the sport view included).
 - Move it up or down and make it bigger or smaller from the app.
@@ -30,13 +31,14 @@ A cluster widget for BMW iDrive 8, styled to match the car's own displays, insta
 ```
  car (SOME/IP)          Vitals app (app/)                         widget service (tool/)                       cluster
  CDS  engine temps      -->  reads via BMW's SDK, decodes to C/bar  -->  view + text + shader               -->  cluster-render
- BasicDataSet gearbox oil
+ BasicDataSet gearbox oil (app)
+ FES  turbo boost
  TPMS tyre temps/pressures   settings screen (Apps menu)   <-->     /run/ida-vitals-cluster/ctl.sock            widget "Vitals"
  Vehicle  display units
 ```
 
 - **The app** runs as an ordinary iDrive app with BMW's SDK, so it can read the car's data. It declares
-  `CDS.statusEngineTemperature`, `BasicDataSet.basicDataSet` (gearbox oil), `TPMS.statusTyreTemperature`, `TPMS.statusTyrePressure` and
+  `CDS.statusEngineTemperature`, `FES.statusSwitchDriveDynamicSport2` (boost), `BasicDataSet.basicDataSet` (gearbox oil), `TPMS.statusTyreTemperature`, `TPMS.statusTyrePressure` and
   `Vehicle.statusNewCurrentUnitsStatusExt` in its `manifest.json`, and reads them through typed proxies.
   TPMS is also read every 5 s, because some cars answer reads but never send updates.
 - **The widget service** runs as a root tool without the SDK. It draws every shape on the GPU with one
@@ -79,7 +81,7 @@ log (`VTLS`, "gearbox oil raw"), and while it shows no value the app's screen sa
 | Pressure unit | Car setting → bar → psi → kPa |
 | Water warning | 95 → 130 °C in 5° steps (default 115) |
 | Engine oil warning | 110 → 150 °C in 5° steps (default 135) |
-| Gearbox oil warning | 100 → 140 °C in 5° steps (default 120) |
+| Gearbox oil warning | 100 → 140 °C in 5° steps (default 120); the app's own screen only |
 | Gauge colour | Blue → Light blue → White |
 | Tyre pressures | Shown / Hidden |
 | Move widget up / down (Position ▲ ▼) | 10 px a press, from 100 px higher to 200 px lower |

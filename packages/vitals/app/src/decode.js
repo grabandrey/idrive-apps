@@ -8,6 +8,8 @@
  * BasicDataSet.basicDataSet     valueTemperatureTransmissionOil (gearbox oil): C + 48, 255 = none.
  *                               Some cars never fill it in and send one fixed value: car_data.js
  *                               passes it on only once it has changed.
+ * FES.statusSwitchDriveDynamicSport2  displayBoostPressure (the sport displays' boost): 0.01 bar (1 kPa) a
+ *                               step, 0.1 psi a step on a car set to psi; 255 = none
  * TPMS.statusTyreTemperature    actualValueTemperatureTyre{FL,FR,RL,RR}H: the car's degrees + 40,
  *                               65535 = none (F when the car is set to F)
  * TPMS.statusTyrePressure       actualValuePressureTyre{FL,FR,RL,RR}H: 0.1 x the car's pressure
@@ -30,6 +32,13 @@ function engine(v) {
 function gearbox(v) {
     const raw = v && v.valueTemperatureTransmissionOil;
     return num(raw) && raw >= 0 && raw < 255 ? raw - 48 : null;
+}
+
+/* boost in bar, from the car's pressure unit, or null */
+function boost(v, carPress) {
+    const raw = v && v.displayBoostPressure;
+    if (!num(raw) || raw < 0 || raw >= 255) return null;
+    return carPress === 'PSI' ? raw * 0.1 / 14.5038 : raw * 0.01;
 }
 
 function tempUnit(x) {
@@ -75,4 +84,4 @@ function tyrePressures(v, carPress) {
     return out;
 }
 
-module.exports = { engine, gearbox, units, tyreTemps, tyrePressures, CORNERS };
+module.exports = { engine, gearbox, boost, units, tyreTemps, tyrePressures, CORNERS };

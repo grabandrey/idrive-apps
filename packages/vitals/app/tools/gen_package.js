@@ -178,6 +178,7 @@ write('manifest.json', {
         'de.bmw.infotainment.vehicle.TPMS': { instances: ['1'], attributes: { statusTyreTemperature: 'rs', statusTyrePressure: 'rs' } },
         'de.bmw.infotainment.vehicle.Vehicle': { instances: ['1'], attributes: { statusNewCurrentUnitsStatusExt: 'rs' } },
         'de.bmw.infrastructure.analytics.BasicDataSet': { instances: ['1'], attributes: { basicDataSet: 's' } },
+        'de.bmw.infotainment.drivingexcitement.FES': { instances: ['1'], attributes: { statusSwitchDriveDynamicSport2: 'rs' } },
         'de.bmw.infotainment.personalization.SessionManager': '*',
     },
     services: { 'de.bmw.infotainment.telematic.oap.AppStatus': { instances: ['${userId}'] } },
