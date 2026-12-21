@@ -6,12 +6,19 @@ head unit's hardware decoder (or, on a head unit without GStreamer, by the engin
 sets the picture's shape: **Fit**, **Stretch**, **16:9**, **16:10**, **4:3**, **21:9** or **1:1**, and it changes at once
 while the phone mirrors. A **Wi-Fi screen** shows what the car's Wi-Fi is doing and connects it to a network.
 
+**With wireless CarPlay connected and running.** The same iPhone can mirror while it's on CarPlay, and **CarPlay-safe**
+(on by itself whenever the car is running CarPlay) makes sure mirroring leaves CarPlay alone: the phone's sound stays on
+CarPlay, the stream is lighter, and nothing touches CarPlay's Wi-Fi radio. See [Next to CarPlay](#next-to-carplay).
+
 | Home | A new phone: the PIN |
 |---|---|
 | ![Home](design/app_home.png) | ![PIN](design/app_pin.png) |
 | ![Mirror, Fit](design/app_mirror.png) | ![Mirror, Stretch](design/app_stretch.png) |
 | ![Wi-Fi](design/app_wifi.png) | ![Wi-Fi networks](design/app_networks.png) |
 | ![Wi-Fi password](design/app_wifipass.png) | |
+
+The Home screen's **CarPlay** row and **CarPlay-safe** button, and the Wi-Fi screen holding back on CarPlay's radio, are
+in `design/app_home.png` and `design/app_wifi.png`.
 
 > **⚠️ Experimental, untested on a car or with an iPhone.** Every part runs and is tested on a desktop: the engine
 > announces itself and answers an iPhone's first request, and the video tool's shapes and restarts are checked with
@@ -48,6 +55,40 @@ iPhone ──AirPlay (Wi-Fi)──▶ ida-airplay-engine ──H.264──▶ id
 4. On the phone: **Control Center > Screen Mirroring > iDrive**. The first time, the car shows a 4-digit PIN:
    type it on the phone. The car remembers the phone after that.
 5. The phone's screen fills the screen right of the band. Pick its shape in the band; **Disconnect** drops the phone.
+
+### Next to CarPlay
+
+Wireless CarPlay puts the iPhone on the car's own Wi-Fi access point. The receiver listens there too, so the phone
+that's on CarPlay can also mirror: **Control Center > Screen Mirroring > iDrive**, with CarPlay still connected.
+CarPlay keeps running underneath while the AirPlay app is on the screen; leave the app (the Home button, the map,
+CarPlay's own tile) and CarPlay is back at once, still connected. Mirroring stops when you leave.
+
+**CarPlay-safe** is what keeps mirroring from getting in CarPlay's way. The button on Home (and in the plain list) goes
+**Auto → On → Off**:
+
+| | Auto (the default) | On | Off |
+|---|---|---|---|
+| When | whenever CarPlay is running: a CarPlay process on the head unit, or a phone on the car's access point (and until the Wi-Fi tool has said, to be safe) | always | never |
+
+While it's on:
+
+| | What it does | Why |
+|---|---|---|
+| **Sound** | The receiver doesn't offer AirPlay audio (feature bit 9 left out of its announcement) | Mirroring to a receiver that offers audio moves the phone's sound to it, and the car can't play it: music, calls, Siri and directions would go silent. Without the offer, the phone keeps its sound where it was: on CarPlay |
+| **Stream** | The phone is asked for 1280x720 at 30 fps, not 1920x1080 at 60 | The head unit's hardware decoder is decoding CarPlay at the same time. `"carplayStream": "full"` in `airplay.json` asks for the full stream anyway |
+| **Wi-Fi** | No scan, connect or disconnect on an interface that shares a radio with the access point a phone is on (the Wi-Fi tool refuses them; the buttons are greyed out and say why). An interface on a radio of its own is left free | A scan or another network on that radio moves it off CarPlay's channel, and wireless CarPlay drops |
+
+What it never changes, on or off: the receiver has its **own identity** (a random, locally administered id kept in
+`/var/opt/ida-airplay-engine/id`, never the car's), **its own ports** (picked free each time, never CarPlay's), and
+finds the phone **through the head unit's own Bonjour daemon** when there is one, the one wireless CarPlay runs on, as a
+second, separate service beside CarPlay's. It only listens; it changes nothing on the car's access point.
+
+**If "iDrive" doesn't show** under Screen Mirroring with CarPlay-safe on, iOS may want the audio offer for that phone:
+switch CarPlay-safe **Off** and try again. Mirroring then works as before, but the phone's sound goes to the receiver
+(and nowhere) while it mirrors; in Control Center, the phone's audio output picker can send it back to the car.
+
+> Untested with CarPlay on a car. Whether iOS shows Screen Mirroring while that phone is on CarPlay is iOS's choice and
+> may change between versions; the receiver is reachable on CarPlay's Wi-Fi link either way.
 
 ### The picture's shape
 
@@ -93,7 +134,8 @@ here`. `"video": "soft"` (or `"hw"`) in `airplay.json` picks one way regardless.
 
 and the head unit's other networks. **Scan networks** lists the networks around the car (strongest first); tap one,
 type its password on the keyboard (letters, **#+=** for symbols), and **Connect** joins it: for example the car on your
-phone's hotspot. **Disconnect** leaves it. Connecting can drop wireless CarPlay for a while.
+phone's hotspot. **Disconnect** leaves it. Connecting can drop wireless CarPlay for a while, so with
+[CarPlay-safe](#next-to-carplay) on, scan, connect and disconnect are refused on CarPlay's radio.
 
 The tool works through the head unit's own wpa_supplicant (a client) and hostapd (an access point), with their control
 sockets, and `iw` when it's there. When the head unit's Wi-Fi is managed some other way, the screen still shows the
@@ -145,7 +187,7 @@ The app talks to it on `/run/ida-airplay-engine/engine.sock`, in JSON lines (see
 | → engine | ← reply / event |
 |---|---|
 | `{"op":"hello"}` | `{"ok":true,"name","version","deviceId"}` |
-| `{"op":"start","name":"iDrive","access":"pin"\|"open","video":{"socket","rect","aspect"}}` | `{"ok":true,"name","port"}` |
+| `{"op":"start","name":"iDrive","access":"pin"\|"open","video":{"socket","rect","aspect"},"carplay":{"keepSound":true,"width","height","fps"}}` | `{"ok":true,"name","port"}`; `carplay`: CarPlay-safe (no audio offered, at most that stream) |
 | `{"op":"view","video":{"aspect","rect"}}` | for the next stream |
 | `{"op":"stop"}`, `{"op":"status"}`, `{"op":"forget"}` | |
 | | `{"ev":"client","name","model","deviceId"}`, `{"ev":"pin","pin":"1234"}`, `{"ev":"conn","open":1}` |
@@ -156,7 +198,8 @@ stream's shape.
 
 ## Settings and logs
 
-- App: `airplay.json` (the receiver's name, access, shape, on or off) and `airplay.log`, in the first writable folder
+- App: `airplay.json` (the receiver's name, access, shape, on or off, `"carplay": "auto"|"on"|"off"`,
+  `"carplayStream": "light"|"full"`) and `airplay.log`, in the first writable folder
   of the app's home, its working folder and the temp folder. The **Logs** screen shows the same lines, as does the
   head unit's log (`ARPL`). The name can be changed in `airplay.json` (`"name": "M2"`).
 - Engine: `journalctl -u ida-airplay-engine`: each network it announces on, each phone, the PIN, the stream. Its

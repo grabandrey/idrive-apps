@@ -29,7 +29,7 @@ const STATE = 'ST_OnlineApps_AirPlay';
 
 /* the plain list under the drawn screen: title, status line, what the list can do, the log */
 const ROWS = [[21, 'apToggle', 'Receiver'], [22, 'apAspect', 'Picture shape'], [23, 'apAccess', 'Access'], [24, 'apForget', 'Forget paired phones'],
-    [25, 'apLogs', 'Logs'], [26, 'apOlder', ''], [27, 'apNewer', '']]
+    [25, 'apLogs', 'Logs'], [26, 'apOlder', ''], [27, 'apNewer', ''], [28, 'apCarPlay', 'CarPlay-safe']]
     .concat(Array.apply(null, Array(30)).map((_, i) => [40 + i, 'apLine' + i, '']));     // the log, in the plain list
 
 function write(rel, data) {

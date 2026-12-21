@@ -21,6 +21,10 @@
  *                                                       "video":{"mode":"soft"}: no video tool (no GStreamer on the head
  *                                                       unit): the picture is decoded here and handed to the app on
  *                                                       <run>/frames.sock (soft_video.c), and the phone asked for 720p30
+ *                                                       "carplay":{"keepSound":true,"width":1280,"height":720,"fps":30}:
+ *                                                       CarPlay-safe: the receiver doesn't offer to play sound (so the
+ *                                                       phone can keep its sound on CarPlay), and the phone is asked
+ *                                                       for a lighter stream (the hardware decoder is CarPlay's too)
  *   -> {"op":"view","video":{"aspect","rect",..}}     merged into the video object (for the next stream)
  *   -> {"op":"stop"}                                  stop advertising, drop the phone, end the video
  *   -> {"op":"status"}                                <- {"ok":true,"advertising","name","mirroring","width","height"}
@@ -31,7 +35,8 @@
  *   <- {"ev":"conn","open":1}                         how many connections are open
  *   <- {"ev":"net","how":"wlan0 192.168.1.1 fe80::1, ..."}  where the phone can find it (mdns_ifaces.c)
  *
- * Sound: not played (the car's audio is BMW's); the phone's sound goes nowhere while it mirrors.
+ * Sound: not played (the car's audio is BMW's). Normally the phone's sound goes nowhere while it mirrors; CarPlay-safe
+ * ("keepSound") leaves AirPlay's audio feature out of the announcement, so the phone's sound can stay on CarPlay.
  * Built by build.sh: static, musl, for x86_64 and aarch64.
  */
 #define _GNU_SOURCE
@@ -56,7 +61,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define ENGINE_VERSION "1.2.0"
+#define ENGINE_VERSION "1.3.0"
 #define DEFAULT_RUN "/run/ida-airplay-engine"
 #define DEFAULT_DATA "/var/opt/ida-airplay-engine"
 #define MAX_LINE 65536
@@ -126,6 +131,24 @@ static const char *str_of(plist_t o, const char *k)
 	return n && plist_get_node_type(n) == PLIST_STRING ? plist_get_string_ptr(n, NULL) : NULL;
 }
 
+/* a number in the app's JSON (an integer, or a real), else d */
+static int int_of(plist_t o, const char *k, int d)
+{
+	plist_t n = o ? plist_dict_get_item(o, k) : NULL;
+	if(!n) return d;
+	if(plist_get_node_type(n) == PLIST_INT) { int64_t v = 0; plist_get_int_val(n, &v); return (int)v; }
+	if(plist_get_node_type(n) == PLIST_REAL) { double v = 0; plist_get_real_val(n, &v); return (int)v; }
+	return d;
+}
+
+static int bool_of(plist_t o, const char *k)
+{
+	plist_t n = o ? plist_dict_get_item(o, k) : NULL;
+	uint8_t v = 0;
+	if(n && plist_get_node_type(n) == PLIST_BOOLEAN) plist_get_bool_val(n, &v);
+	return v ? 1 : 0;
+}
+
 /* ---- state ---- */
 static struct {
 	raop_t *raop;
@@ -144,6 +167,8 @@ static struct {
 	unsigned char sps_pps[SPS_PPS_MAX];
 	size_t sps_pps_len;
 	volatile int reset_httpd;
+	/* CarPlay-safe: no sound offered, and a lighter stream asked for (0: as usual) */
+	int keep_sound, cap_w, cap_h, cap_fps;
 } S = { .vfd = -1 };
 
 /* where the phone can find the car, from mdns_ifaces.c */
@@ -422,13 +447,16 @@ static void cb_format(void *cls, unsigned char *ct, unsigned short *spf, bool *s
 static void cb_meta(void *cls, const void *b, int n) { (void)cls; (void)b; (void)n; }
 
 /* ---- the receiver ---- */
-static void features(dnssd_t *d, int pin)
+static void features(dnssd_t *d, int pin, int keep_sound)
 {
 	/* as UxPlay sets them: screen mirroring and audio; no HLS video, no H.265 (the decoders are checked for H.264) */
 	static const int on[] = { 1, 2, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 28, 30 };
 	for(int b = 0; b < 62; b++) dnssd_set_airplay_features(d, b, 0);
 	for(size_t i = 0; i < sizeof(on) / sizeof(on[0]); i++) dnssd_set_airplay_features(d, on[i], 1);
 	dnssd_set_airplay_features(d, 27, pin);    /* legacy pairing: the PIN */
+	/* CarPlay-safe: bit 9 (AirPlay audio) off, so the receiver doesn't claim the phone's sound, which stays where it
+	 * was: on CarPlay */
+	if(keep_sound) dnssd_set_airplay_features(d, 9, 0);
 }
 
 static void receiver_stop(void)
@@ -474,10 +502,15 @@ static const char *receiver_start(void)
 	if(raop_init2(S.raop, 1, device_id, key_path)) { free(S.raop); S.raop = NULL; return "the AirPlay library did not start (its key)"; }
 	/* what the phone is told about the screen: 1920x1080 at up to 60 fps (it keeps its own shape inside that) */
 	/* decoded here (soft): 720p at 30 fps, which a head unit's processor can decode */
-	raop_set_plist(S.raop, "width", S.soft ? 1280 : 1920);
-	raop_set_plist(S.raop, "height", S.soft ? 720 : 1080);
+	/* CarPlay-safe: at most what the app asks (the head unit decodes CarPlay at the same time) */
+	int w = S.soft ? 1280 : 1920, h = S.soft ? 720 : 1080, fps = S.soft ? 30 : 60;
+	if(S.cap_w > 0 && S.cap_w < w) w = S.cap_w;
+	if(S.cap_h > 0 && S.cap_h < h) h = S.cap_h;
+	if(S.cap_fps > 0 && S.cap_fps < fps) fps = S.cap_fps;
+	raop_set_plist(S.raop, "width", w);
+	raop_set_plist(S.raop, "height", h);
 	raop_set_plist(S.raop, "refreshRate", 60);
-	raop_set_plist(S.raop, "maxFPS", S.soft ? 30 : 60);
+	raop_set_plist(S.raop, "maxFPS", fps);
 	if(S.pin) raop_set_plist(S.raop, "pin", 0);
 	unsigned short tcp[3] = { 0, 0, 0 }, udp[3] = { 0, 0, 0 };
 	raop_set_tcp_ports(S.raop, tcp);
@@ -489,15 +522,16 @@ static const char *receiver_start(void)
 	int err = 0;
 	S.dnssd = dnssd_init(S.name, (int)strlen(S.name), hw_addr, 6, (unsigned char)(S.pin ? 1 : 0), &err);
 	if(err || !S.dnssd) { receiver_stop(); return "cannot set up the announcement"; }
-	features(S.dnssd, S.pin);
+	features(S.dnssd, S.pin, S.keep_sound);
 	raop_set_dnssd(S.raop, S.dnssd);
 	if(dnssd_register_raop(S.dnssd, S.port) || dnssd_register_airplay(S.dnssd, S.port))
 	{
 		receiver_stop();
 		return "cannot announce the receiver (UDP 5353 in use, or no multicast)";
 	}
-	say("info", "receiver \"%s\" on port %u (%s access, %s), id %s", S.name, S.port, S.pin ? "PIN" : "open",
-		S.soft ? "decoded here, drawn by the app" : "to the video tool", device_id);
+	say("info", "receiver \"%s\" on port %u (%s access, %s), id %s; %ux%u at %u fps%s", S.name, S.port, S.pin ? "PIN" : "open",
+		S.soft ? "decoded here, drawn by the app" : "to the video tool", device_id, w, h, fps,
+		S.keep_sound ? "; CarPlay-safe: no sound offered, the phone's sound stays on CarPlay" : "");
 	return NULL;
 }
 
@@ -530,6 +564,7 @@ static void handle(plist_t m)
 		set_str(o, "version", ENGINE_VERSION);
 		set_str(o, "deviceId", device_id);
 		set_bool(o, "soft", 1);
+		set_bool(o, "carplay", 1);
 		reply(id, o, NULL);
 	}
 	else if(!strcmp(op, "start"))
@@ -543,17 +578,24 @@ static void handle(plist_t m)
 		plist_t video = plist_dict_get_item(m, "video");
 		const char *mode = video ? str_of(video, "mode") : NULL;
 		int soft = mode && !strcmp(mode, "soft");
+		plist_t cp = plist_dict_get_item(m, "carplay");
+		if(cp && plist_get_node_type(cp) != PLIST_DICT) cp = NULL;
+		int keep = cp ? bool_of(cp, "keepSound") : 0;
+		int cw = cp ? int_of(cp, "width", 0) : 0, ch = cp ? int_of(cp, "height", 0) : 0, cf = cp ? int_of(cp, "fps", 0) : 0;
 		pthread_mutex_lock(&st_lock);
 		if(S.video) plist_free(S.video);
 		S.video = video && plist_get_node_type(video) == PLIST_DICT ? plist_copy(video) : plist_new_dict();
 		pthread_mutex_unlock(&st_lock);
 		const char *err = NULL;
-		if(S.raop && (strcmp(want, S.name) || pin != S.pin || soft != S.soft)) receiver_stop();
+		if(S.raop && (strcmp(want, S.name) || pin != S.pin || soft != S.soft || keep != S.keep_sound || cw != S.cap_w || ch != S.cap_h ||
+			cf != S.cap_fps)) receiver_stop();
 		if(!S.raop)
 		{
 			snprintf(S.name, sizeof(S.name), "%s", want);
 			S.pin = pin;
 			S.soft = soft;
+			S.keep_sound = keep;
+			S.cap_w = cw; S.cap_h = ch; S.cap_fps = cf;
 			err = receiver_start();
 		}
 		plist_t o = plist_new_dict();
@@ -586,6 +628,7 @@ static void handle(plist_t m)
 		set_bool(o, "mirroring", S.mirroring);
 		set_int(o, "width", S.width); set_int(o, "height", S.height); set_int(o, "open", S.open);
 		set_bool(o, "soft", S.soft);
+		set_bool(o, "keepSound", S.keep_sound);
 		pthread_mutex_unlock(&st_lock);
 		unsigned long dec = 0, sent = 0;
 		int app = 0;

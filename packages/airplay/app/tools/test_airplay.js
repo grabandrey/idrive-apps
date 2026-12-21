@@ -29,7 +29,7 @@ test('screens: home, the PIN, mirror, logs', () => {
     const ready = { engine: { name: 'AirPlay Engine' }, receiver: { on: true, name: 'iDrive' }, enabled: true, parked: true, video: { tool: true } };
     const home = keys(Object.assign({ view: 'home' }, ready));
     ui.ASPECTS.forEach((a) => ok(home.indexOf('apA_' + a) >= 0, 'home: the shape ' + a));
-    ['apToggle', 'apAccess', 'apForget', 'apLogs'].forEach((k) => ok(home.indexOf(k) >= 0, 'home: ' + k));
+    ['apToggle', 'apAccess', 'apForget', 'apLogs', 'apCarPlay'].forEach((k) => ok(home.indexOf(k) >= 0, 'home: ' + k));
     ok(keys({ view: 'home' }).indexOf('apForget') < 0, 'no engine: nothing to forget');
     const pin = keys(Object.assign({ view: 'home', pin: '4817' }, ready));
     eq(pin, ['apPinDone'], 'the PIN takes the buttons\' place');
@@ -40,6 +40,17 @@ test('screens: home, the PIN, mirror, logs', () => {
     ok(ui.VIDEO.x >= ui.BAND.x + ui.BAND.w && ui.VIDEO.x + ui.VIDEO.w === ui.W && ui.VIDEO.h === ui.H, 'the picture has the rest of the screen');
     ok(keys({ view: 'logs', logs: [{ t: 0, level: 'warn', text: 'x' }] }).indexOf('apClose') >= 0, 'logs');
     eq(ui.toScreen(ui.placement({ x: 0, y: 76, w: 2880, h: 764 }), ui.VIDEO), { x: 320, y: 76, w: 2560, h: 764 }, 'where the picture goes on an iDrive 8 screen');
+});
+test('CarPlay-safe: its words, and the Wi-Fi buttons it holds back', () => {
+    eq([ui.carplayLabel('auto'), ui.carplayLabel('on'), ui.carplayLabel('off')], ['Auto', 'On', 'Off']);
+    eq(ui.carplayText({ mode: 'auto', safe: true, seen: true, light: true, status: { phones: 1 } }), 'Running  ·  safe: sound stays on CarPlay, 720p', 'running, kept safe');
+    ok(/sound to the receiver/.test(ui.carplayText({ mode: 'off', safe: false, seen: true })), 'off: says what it costs');
+    eq(ui.carplayText({ mode: 'auto', safe: false, seen: false }).split('  ·  ')[0], 'Not seen');
+    const st = { ifaces: [{ name: 'uap0', kind: 'ap', clients: [{ mac: 'x' }] }, { name: 'wlan1', kind: 'station', ssid: 'Home', clients: [], guard: 'wlan1 shares a radio with uap0' }] };
+    const held = keys({ view: 'wifi', carplay: { safe: true }, wifi: { tool: true, status: st, tab: 'status' } });
+    ok(held.indexOf('apWScan') < 0 && held.indexOf('apWDisc') < 0 && held.indexOf('apClose') >= 0, 'CarPlay\'s radio: no Scan, no Disconnect');
+    const free = keys({ view: 'wifi', carplay: { safe: false }, wifi: { tool: true, status: st, tab: 'status' } });
+    ok(free.indexOf('apWScan') >= 0 && free.indexOf('apWDisc') >= 0, 'CarPlay-safe off: both back');
 });
 test('shapes: the button goes through them all, the video tool knows each', () => {
     eq(ui.ASPECTS, ['fit', 'stretch', '16:9', '16:10', '4:3', '21:9', '1:1']);
@@ -213,6 +224,9 @@ test('engine: the real program answers the app, announces itself, answers a phon
         .then(() => { l.close(); proc.kill(); }, (e) => { l.close(); proc.kill(); e.message += '\nengine log:\n' + out; throw e; });
 });
 
+/* the first 32 feature bits in a TXT record ("features=0x5A7FFEE6,0x0") */
+function features(txt) { const m = /features=0x([0-9A-Fa-f]+)/.exec(txt || ''); return m ? parseInt(m[1], 16) : 0; }
+
 /* a stand-in for the head unit's Bonjour daemon (Apple's mDNSResponder): reads a request the way its uds_daemon.c
  * does (the 28-byte header in network order, then flags, interface, name, type, domain, host, port, TXT) and answers
  * with a 4-byte error code on the same socket */
@@ -243,7 +257,7 @@ function fakeDaemon(sockPath, error) {
 
 test('engine: through the head unit\'s Bonjour when it has one (as wireless CarPlay does), its own otherwise', () => {
     if (process.arch !== 'x64' || process.platform !== 'linux') return;
-    const run = (env, daemonError) => {
+    const run = (env, daemonError, carplay) => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-bonjour-'));
         const d = fakeDaemon(path.join(dir, 'mdnsd'), daemonError);
         const proc = cp.spawn(path.join(ENGINE, 'bin/x86_64/ida-airplay-engine'), [path.join(dir, 'run'), path.join(dir, 'data')],
@@ -255,7 +269,7 @@ test('engine: through the head unit\'s Bonjour when it has one (as wireless CarP
         const done = (v) => { l.close(); proc.kill(); d.srv.close(); return v; };
         return until(() => links.isSocket(sock), 5000, 'socket')
             .then(() => { l.connect(); return until(() => l.ready, 5000, 'connection'); })
-            .then(() => l.ask({ op: 'start', name: 'iDrive', access: 'pin', video: {} }))
+            .then(() => l.ask(Object.assign({ op: 'start', name: 'iDrive', access: 'pin', video: {} }, carplay ? { carplay: carplay } : {})))
             .then(() => wait(300))
             .then(() => l.ask({ op: 'status' }))
             .then((st) => ({ got: d.got, nets: nets, status: st }))
@@ -271,6 +285,14 @@ test('engine: through the head unit\'s Bonjour when it has one (as wireless CarP
         ok(air.port === r.status.port || air.port > 0, 'its port');
         ok(/deviceid=/.test(air.txt) && /features=0x/.test(air.txt) && /pw=true/.test(air.txt), 'its TXT record');
         ok(/head unit's Bonjour/.test(r.status.network) && r.nets.some((n) => /head unit's Bonjour/.test(n)), 'the app hears how');
+        ok(features(air.txt) & 0x200, 'as usual: AirPlay audio offered (bit 9)');
+        eq(r.status.keepSound, false);
+        return run({}, 0, { keepSound: true, width: 1280, height: 720, fps: 30 });
+    }).then((r) => {
+        const air = r.got.filter((g) => g.type === '_airplay._tcp')[0];
+        ok(air && !(features(air.txt) & 0x200) && (features(air.txt) & 0x80), 'CarPlay-safe: no AirPlay audio offered (bit 9 off), screen mirroring still (bit 7)');
+        ok(!(features(air.txt) & 0x80000000) && /pw=true/.test(air.txt), 'CarPlay-safe: the rest as usual');
+        eq(r.status.keepSound, true, 'the engine says so');
         return run({}, -65548);
     }).then((r) => {
         ok(r.got.length >= 1, 'asked the daemon');
@@ -363,6 +385,9 @@ test('Wi-Fi tool: status, scan, connect, disconnect against a stand-in head unit
     fs.mkdirSync(path.join(sys, 'eth0'), { recursive: true });
     fs.mkdirSync(path.join(proc, 'net'), { recursive: true });
     fs.writeFileSync(path.join(proc, 'net/arp'), 'IP address HW type Flags HW address Mask Device\n192.168.43.20 0x1 0x2 11:22:33:44:55:66 * uap0\n');
+    // CarPlay's process, and one that isn't
+    fs.mkdirSync(path.join(proc, '812')); fs.writeFileSync(path.join(proc, '812', 'comm'), 'CarPlayService\n'); fs.writeFileSync(path.join(proc, '812', 'cmdline'), '/opt/apple/bin/CarPlayService\0--wifi\0');
+    fs.mkdirSync(path.join(proc, '813')); fs.writeFileSync(path.join(proc, '813', 'comm'), 'navd\n'); fs.writeFileSync(path.join(proc, '813', 'cmdline'), '/usr/bin/navd\0');
     fs.mkdirSync(path.join(socks, 'hostapd'), { recursive: true }); fs.mkdirSync(path.join(socks, 'wpa_supplicant'), { recursive: true });
     // the control sockets only need to exist (the stand-in ida-wpactl answers); their names are the interfaces'
     const servers = [path.join(socks, 'hostapd', 'uap0'), path.join(socks, 'wpa_supplicant', 'wlan1')].map((p) => net.createServer(() => {}).listen(p));
@@ -389,7 +414,22 @@ test('Wi-Fi tool: status, scan, connect, disconnect against a stand-in head unit
             eq(st.ifaces.map((i) => [i.name, i.kind, i.ssid]), [['uap0', 'ap', 'MyBMW 1234'], ['wlan1', 'station', null]], 'the car\'s access point and the client');
             eq(st.ifaces[0].clients, [{ mac: '11:22:33:44:55:66', signal: -47, ip: '192.168.43.20', name: null }], 'who is on it: hostapd and the ARP table');
             eq([st.ifaces[0].channel, st.ifaces[0].mac, st.ifaces[0].control], [36, 'aa:bb:cc:00:00:10', path.join(socks, 'hostapd', 'uap0')]);
-            return l.ask({ op: 'scan', iface: 'wlan1' });
+            eq([st.carplay.running, st.carplay.procs, st.carplay.phones, st.carplay.aps], [true, ['CarPlayService'], 1, ['uap0']], 'CarPlay: its process, the phone on its access point');
+            ok(/shares a radio with uap0/.test(st.ifaces[1].guard) && st.ifaces[0].guard === null, 'wlan1: no radio named, so taken as CarPlay\'s');
+            return l.ask({ op: 'scan', iface: 'wlan1', guard: true }).then(() => ok(false, 'CarPlay-safe scan'), (e) => ok(/CarPlay-safe: wlan1 shares a radio/.test(e.message), 'CarPlay-safe: no scan on CarPlay\'s radio'));
+        })
+        .then(() => l.ask({ op: 'connect', iface: 'wlan1', ssid: 'Home', psk: 'right-password', guard: true }).then(() => ok(false), (e) => ok(/CarPlay-safe/.test(e.message), 'CarPlay-safe: no connect either')))
+        .then(() => l.ask({ op: 'disconnect', iface: 'wlan1', guard: true }).then(() => ok(false), (e) => ok(/CarPlay-safe/.test(e.message), 'CarPlay-safe: nor disconnect')))
+        .then(() => {
+            ok(!/SELECT_NETWORK|DISCONNECT|SCAN/.test(fs.readFileSync(path.join(dir, 'log'), 'utf8')), 'nothing reached the Wi-Fi');
+            // radios named: wlan1 on a radio of its own is free
+            fs.mkdirSync(path.join(sys, 'uap0', 'phy80211')); fs.writeFileSync(path.join(sys, 'uap0', 'phy80211', 'name'), 'phy0\n');
+            fs.mkdirSync(path.join(sys, 'wlan1', 'phy80211')); fs.writeFileSync(path.join(sys, 'wlan1', 'phy80211', 'name'), 'phy1\n');
+            return l.ask({ op: 'status' });
+        })
+        .then((st) => {
+            eq([st.ifaces[0].radio, st.ifaces[1].radio, st.ifaces[1].guard], ['phy0', 'phy1', null], 'a radio of its own: free');
+            return l.ask({ op: 'scan', iface: 'wlan1', guard: true });
         })
         .then((r) => {
             eq(r.networks.map((n) => n.ssid), ['Home']);
@@ -405,6 +445,16 @@ test('Wi-Fi tool: status, scan, connect, disconnect against a stand-in head unit
         .then(() => l.ask({ op: 'disconnect', iface: 'wlan1' }))
         .then(() => l.ask({ op: 'status' }))
         .then((st) => { eq(st.ifaces[1].state, 'DISCONNECTED', 'disconnected'); done(); }, (e) => { done(); throw e; });
+});
+test('Wi-Fi tool: CarPlay-safe on its own', () => {
+    const st = { ifaces: [{ name: 'wlan0', kind: 'ap', radio: 'phy0', clients: [{ mac: 'x' }] }, { name: 'wlan1', kind: 'station', radio: 'phy0', clients: [] },
+        { name: 'wlan2', kind: 'station', radio: 'phy1', clients: [] }] };
+    ok(/wlan0 is the car's access point/.test(wifi.guardReason(st, 'wlan0')), 'CarPlay\'s access point itself');
+    ok(/shares a radio with wlan0/.test(wifi.guardReason(st, 'wlan1')), 'the same radio');
+    eq(wifi.guardReason(st, 'wlan2'), null, 'another radio');
+    st.ifaces[0].clients = [];
+    eq([wifi.guardReason(st, 'wlan1'), wifi.carplayOf(st, []).running], [null, false], 'no phone on the access point, no CarPlay process: nothing to keep safe');
+    eq(wifi.carplayOf(st, ['carplayd']).running, true, 'a CarPlay process alone: running');
 });
 test('Wi-Fi tool: the component, ida-wpactl for both processors', () => {
     const comp = JSON.parse(fs.readFileSync(path.join(WIFI, 'component.json'), 'utf8'));

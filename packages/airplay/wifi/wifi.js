@@ -16,6 +16,11 @@
  *   {"op":"connect","iface","ssid","psk"}    -> {"ok":true,"state":"COMPLETED","ip":"192.168.1.20"}
  *   {"op":"disconnect","iface"}              -> {"ok":true}
  *
+ * CarPlay-safe: status also says what CarPlay is doing ("carplay": its processes, the phones on the car's access point,
+ * and which radios those access points are on). Scan, connect and disconnect with "guard": true are refused on any
+ * interface that shares a radio with an access point a phone is on (CarPlay's link): a scan or a new network on that
+ * radio moves it off CarPlay's channel and drops wireless CarPlay. An interface on a radio of its own is left free.
+ *
  * Node 8 compatible (the head unit's /usr/bin/node).
  */
 const fs = require('fs');
@@ -24,7 +29,7 @@ const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const RUN = process.env.APW_RUN || '/run/ida-airplay-wifi';
 const CTL = path.join(RUN, 'ctl.sock');
 const SYS = process.env.APW_SYS || '/sys/class/net';
@@ -149,6 +154,58 @@ function parseWireless(text) {
 function hex(s) { return Buffer.from(String(s), 'utf8').toString('hex'); }
 function quoted(s) { return '"' + String(s) + '"'; }
 
+/* CarPlay's processes: any whose name or command line says carplay (BMW's and Apple's stacks both do) */
+const CARPLAY = /carplay/i;
+function carplayProcs(proc) {
+    let pids = [];
+    try { pids = fs.readdirSync(proc).filter((d) => /^\d+$/.test(d)); } catch (e) { return []; }
+    const seen = {};
+    pids.forEach((pid) => {
+        if (+pid === process.pid) return;
+        const comm = (read(path.join(proc, pid, 'comm')) || '').trim();
+        const cmd = (read(path.join(proc, pid, 'cmdline')) || '').split('\0').filter(Boolean);
+        const exe = cmd.length ? path.basename(cmd[0]) : '';
+        if (CARPLAY.test(comm) || CARPLAY.test(cmd.join(' '))) seen[CARPLAY.test(exe) ? exe : comm || exe] = true;
+    });
+    return Object.keys(seen).sort().slice(0, 6);
+}
+
+/* the radio (phy) an interface is on, from sysfs: phy80211/name, or where phy80211 points; null when sysfs won't say */
+function radioOf(sys, name) {
+    const p = path.join(sys, name, 'phy80211');
+    const named = (read(path.join(p, 'name')) || '').trim();
+    if (named) return named;
+    try { return path.basename(fs.readlinkSync(p)) || null; } catch (e) { return null; }
+}
+
+/* status -> what CarPlay is doing: the access points a phone is on, their radios */
+function carplayOf(status, procs) {
+    const aps = (status.ifaces || []).filter((i) => i.kind === 'ap' && i.clients && i.clients.length);
+    return {
+        running: procs.length > 0 || aps.length > 0,
+        procs: procs,
+        phones: aps.reduce((n, i) => n + i.clients.length, 0),
+        aps: aps.map((i) => i.name),
+        radios: aps.map((i) => i.radio || null),
+    };
+}
+
+/* CarPlay-safe: why name must be left alone (it shares a radio with an access point a phone is on), or null. A radio
+ * sysfs won't name counts as shared: better a scan refused than CarPlay dropped */
+function guardReason(status, name) {
+    const cp = carplayOf(status, []);
+    const me = (status.ifaces || []).filter((i) => i.name === name)[0];
+    const mine = me ? me.radio : null;
+    for (let k = 0; k < cp.aps.length; k++) {
+        if (cp.aps[k] === name) return name + ' is the car\'s access point that CarPlay is on';
+        if (!mine || !cp.radios[k] || cp.radios[k] === mine) {
+            return name + ' shares a radio with ' + cp.aps[k] + ' (the car\'s access point, ' + cp.phones + ' phone' + (cp.phones === 1 ? '' : 's') +
+                ' on it): that would drop wireless CarPlay';
+        }
+    }
+    return null;
+}
+
 /* ---- the tool ---- */
 class Wifi {
     constructor() {
@@ -207,14 +264,18 @@ class Wifi {
         return Promise.all(ifaces.map((name) => this._one(name, arp, names, quality))).then((list) => {
             const others = Object.keys(os.networkInterfaces()).filter((n) => ifaces.indexOf(n) < 0 && n !== 'lo')
                 .map((n) => Object.assign({ name: n }, this.addresses(n))).filter((o) => o.v4.length || o.v6.length);
-            return { version: VERSION, ifaces: list, others: others, tools: Object.keys(this.tools).filter((k) => this.tools[k]) };
+            const st = { version: VERSION, ifaces: list, others: others, tools: Object.keys(this.tools).filter((k) => this.tools[k]) };
+            st.carplay = carplayOf(st, carplayProcs(PROC));
+            // what CarPlay-safe would refuse on each interface (null: free)
+            list.forEach((i) => { i.guard = i.kind === 'ap' ? null : guardReason(st, i.name); });
+            return st;
         });
     }
 
     _one(name, arp, names, quality) {
         const sock = this.sockets[name] || null;
         const o = Object.assign({ name: name, mac: (read(path.join(SYS, name, 'address')) || '').trim(), up: (read(path.join(SYS, name, 'operstate')) || '').trim(),
-            kind: 'unknown', ssid: null, freq: null, channel: null, signal: quality[name] !== undefined ? quality[name] : null, state: null, clients: [], control: sock }, this.addresses(name));
+            kind: 'unknown', radio: radioOf(SYS, name), ssid: null, freq: null, channel: null, signal: quality[name] !== undefined ? quality[name] : null, state: null, clients: [], control: sock }, this.addresses(name));
         const iw = this.tools.iw ? run(this.tools.iw, ['dev', name, 'info'], 5000).then((r) => parseIwInfo(r.out)) : Promise.resolve({});
         const ctl = sock ? this.ctl(sock, ['STATUS']).then(kv) : Promise.resolve({});
         return Promise.all([iw, ctl]).then((r) => {
@@ -303,13 +364,24 @@ class Wifi {
         return this.ctl(sock, ['DISCONNECT']).then(() => ({}));
     }
 
+    /* CarPlay-safe: go on only when the interface is on a radio of its own */
+    guarded(m, then) {
+        if (!m.guard) return then();
+        const name = String(m.iface || '');
+        return this.status().then((st) => {
+            const why = guardReason(st, name);
+            if (why) { log('info', 'CarPlay-safe: ' + m.op + ' on ' + name + ' refused: ' + why); throw new Error('CarPlay-safe: ' + why); }
+            return then();
+        });
+    }
+
     handle(m) {
         if (m.op === 'status') return this.status();
-        if (m.op === 'scan') return this.scan(String(m.iface || ''));
+        if (m.op === 'scan') return this.guarded(m, () => this.scan(String(m.iface || '')));
         if (m.op === 'connect' || m.op === 'disconnect') {
             if (this.busy) return Promise.reject(new Error('busy: ' + this.busy));
             this.busy = m.op + ' ' + m.iface;
-            const p = m.op === 'connect' ? this.connect(String(m.iface || ''), m.ssid ? String(m.ssid) : '', m.psk ? String(m.psk) : '') : this.disconnect(String(m.iface || ''));
+            const p = this.guarded(m, () => (m.op === 'connect' ? this.connect(String(m.iface || ''), m.ssid ? String(m.ssid) : '', m.psk ? String(m.psk) : '') : this.disconnect(String(m.iface || ''))));
             return p.then((r) => { this.busy = null; return r; }, (e) => { this.busy = null; throw e; });
         }
         return Promise.reject(new Error('unknown op ' + m.op));
@@ -345,4 +417,4 @@ if (require.main === module) {
     new Wifi().start();
 }
 
-module.exports = { Wifi, kv, parseScan, parseIwScan, parseAllSta, parseStationDump, parseIwInfo, parseArp, parseLeases, parseWireless, hex, quoted, unescapeSsid };
+module.exports = { Wifi, carplayProcs, radioOf, carplayOf, guardReason, kv, parseScan, parseIwScan, parseAllSta, parseStationDump, parseIwInfo, parseArp, parseLeases, parseWireless, hex, quoted, unescapeSsid };

@@ -15,6 +15,18 @@
  * Wi-Fi (the Wi-Fi tool, ida-airplay-wifi, root): what the head unit's Wi-Fi is doing (the car's access point and the
  * devices on it, or the network the car is on), the networks around, and Connect (a password keyboard) / Disconnect.
  *
+ * CarPlay-safe (Auto: whenever CarPlay is running, or a phone is on the car's access point; or On, or Off): mirroring
+ * next to wireless CarPlay without disturbing it. The phone stays CarPlay's: CarPlay keeps running underneath, and the
+ * car's screen goes back to it the moment you leave the app. While it's on:
+ *   sound      the receiver doesn't offer to play sound (the engine leaves AirPlay audio out of its announcement), so
+ *              the phone keeps its sound, music, calls and directions on CarPlay
+ *   stream     the phone is asked for 1280x720 at 30 fps: the head unit's hardware decoder is decoding CarPlay too
+ *              ("carplayStream": "full" in airplay.json: as usual)
+ *   Wi-Fi      no scan, connect or disconnect on a radio CarPlay's access point is on (the Wi-Fi tool refuses them):
+ *              they would move it off CarPlay's channel
+ *   the link   nothing else changes on the car's Wi-Fi: the receiver only listens on it, beside CarPlay, with its own
+ *              identity and ports, and registers with the head unit's own Bonjour daemon when there is one
+ *
  * Only while parked: the speed (Vehicle2.statusCarSpeed2) must read 0 (within the last 5 s) for the receiver to be on,
  * and anything over 3 km/h drops the phone and the picture at once.
  *
@@ -41,7 +53,7 @@ const logger = new LogRing(logging.getSDKLogger(), SETTINGS ? path.join(path.dir
 
 const STATE = 'ST_OnlineApps_AirPlay';
 const STATUS = 'apStatus';
-const LIST_BUTTONS = ['apToggle', 'apAspect', 'apAccess', 'apForget', 'apLogs', 'apOlder', 'apNewer'];
+const LIST_BUTTONS = ['apToggle', 'apAspect', 'apAccess', 'apForget', 'apLogs', 'apOlder', 'apNewer', 'apCarPlay'];
 const LINE_ROWS = 30;
 const RENDER_MS = 1000;
 const FRAME_MS = 100;
@@ -50,7 +62,9 @@ const SOFT_FRAME_MS = 20;           // without GStreamer: how often a new pictur
 const WIFI_MS = 3000;               // the Wi-Fi screen's status, again
 const NO_TOOL_MS = 8000;            // no video tool by then: the engine decodes              // the PIN stays on the screen this long (or until the phone mirrors)
 const ID8_AREA = { x: 0, y: 76, w: 2880, h: 764 };
-const DEFAULTS = { name: 'iDrive', access: 'pin', aspect: 'fit', enabled: true };
+const DEFAULTS = { name: 'iDrive', access: 'pin', aspect: 'fit', enabled: true, carplay: 'auto' };
+const CARPLAY_MODES = ['auto', 'on', 'off'];
+const LIGHT = { width: 1280, height: 720, fps: 30 };     // CarPlay-safe: the stream the phone is asked for
 const FOREGROUND_REASONS = ['ENTRY_POINT', 'LUM', 'BOOKMARK', 'START_WIDGET', 'TRIGGER_HMI', 'SPEECH_COMMAND'];
 const isTrue = (v) => v === true || v === 1 || v === 'true' || v === '1';
 
@@ -111,6 +125,7 @@ class AirPlayApp extends OnlineApp {
         this._saved.name = cleanName(this._saved.name);
         if (ui.ASPECTS.indexOf(this._saved.aspect) < 0) this._saved.aspect = DEFAULTS.aspect;
         if (this._saved.access !== 'open') this._saved.access = 'pin';
+        if (CARPLAY_MODES.indexOf(this._saved.carplay) < 0) this._saved.carplay = DEFAULTS.carplay;
 
         this._view = 'home';
         this._logPage = 0;
@@ -123,6 +138,7 @@ class AirPlayApp extends OnlineApp {
         this._mirror = null;                 // { state: 'waiting'|'playing'|'paused', reason }
         this._video = { tool: false, probe: null, fps: null };
         this._startedAt = Date.now();
+        this._carplaySeen = null;            // what the Wi-Fi tool says: true, false, or null (no answer yet)
         this._pic = null;                    // without GStreamer: the newest picture { w, h, n }, and whether it's drawn
         this._frames = new Frames(FRAMES_SOCKET, logger);
         this._wifiLink = new JsonLink('Wi-Fi tool', WIFI_SOCKET, logger);
@@ -221,7 +237,7 @@ class AirPlayApp extends OnlineApp {
         e.on('conn', (m) => { if (!m.open && this._phone && this._view !== 'mirror') { this._phone.state = 'disconnected'; this._dirty = true; } });
         const w = this._wifiLink;
         w.on('ready', () => { this._wifi.tool = true; this._wifiStatus(); });
-        w.on('lost', () => { this._wifi.tool = false; this._wifi.status = null; this._dirty = true; });
+        w.on('lost', () => { this._wifi.tool = false; this._wifi.status = null; this._carplaySeen = null; this._dirty = true; this._sync(); });
         this._frames.on('frame', (fw, fh, rgba) => {
             this._pic = { w: fw, h: fh, n: (this._pic ? this._pic.n : 0) + 1, drawn: false };
             if (this._gpu) this._gpu.picture(ui.PIC_ID, fw, fh, rgba);
@@ -304,6 +320,22 @@ class AirPlayApp extends OnlineApp {
         return null;
     }
 
+    /* CarPlay-safe now? On; Off; Auto: when the Wi-Fi tool sees CarPlay (or can't say: then on, to be safe) */
+    _safe() {
+        const c = this._saved.carplay;
+        if (c === 'on') return true;
+        if (c === 'off') return false;
+        return this._carplaySeen !== false;
+    }
+
+    /* what the engine is told for CarPlay-safe (null: as usual) */
+    _carplaySpec() {
+        if (!this._safe()) return null;
+        const o = { keepSound: true };
+        if (this._saved.carplayStream !== 'full') Object.assign(o, LIGHT);
+        return o;
+    }
+
     _videoSpec(mode) {
         return { socket: STREAM_SOCKET, rect: this._videoArea(), aspect: this._saved.aspect, fps: 60, mode: mode };
     }
@@ -314,13 +346,19 @@ class AirPlayApp extends OnlineApp {
         if (r.busy || this._shutdown) return;
         const mode = this._mode();
         const want = !!(this._visible && this._gate.parked === true && this._saved.enabled && this._engine.ready && mode);
+        const carplay = this._carplaySpec(), cpKey = JSON.stringify(carplay);
         if (want && r.on && r.mode !== mode) { r.on = false; logger.info('receiver: the picture ' + (mode === 'soft' ? 'decoded by the engine' : 'through the video tool') + ' from now on'); }
+        // CarPlay-safe switched: the receiver again with it, unless a phone is mirroring now (then from the next time)
+        if (want && r.on && r.carplay !== cpKey && this._view !== 'mirror') { r.on = false; logger.info('receiver: CarPlay-safe ' + (carplay ? 'on' : 'off') + ' from now on'); }
         if (want && !r.on) {
             r.busy = true;
-            this._engine.ask({ op: 'start', name: this._saved.name, access: this._saved.access, video: this._videoSpec(mode) }, 15000).then((res) => {
-                r.on = true; r.name = res.name; r.error = null; r.mode = mode;
+            const start = { op: 'start', name: this._saved.name, access: this._saved.access, video: this._videoSpec(mode) };
+            if (carplay) start.carplay = carplay;
+            this._engine.ask(start, 15000).then((res) => {
+                r.on = true; r.name = res.name; r.error = null; r.mode = mode; r.carplay = cpKey;
                 logger.info('receiver on: "' + res.name + '" (' + (this._saved.access === 'open' ? 'open' : 'PIN') + ', ' +
-                    (mode === 'soft' ? 'no GStreamer: the engine decodes the picture' : 'the video tool\'s hardware decoder') + ')');
+                    (mode === 'soft' ? 'no GStreamer: the engine decodes the picture' : 'the video tool\'s hardware decoder') +
+                    (carplay ? '; CarPlay-safe: the phone\'s sound stays on CarPlay' + (carplay.width ? ', ' + carplay.width + 'x' + carplay.height + ' at ' + carplay.fps + ' fps' : '') : '') + ')');
             }, (err) => {
                 if (r.error !== err.message) logger.warn('receiver: ' + err.message);
                 r.on = false; r.error = err.message;
@@ -376,6 +414,11 @@ class AirPlayApp extends OnlineApp {
             this._save();
             logger.info('access: ' + (this._saved.access === 'open' ? 'open (no PIN)' : 'a PIN the first time'));
             if (this._receiver.on && !this._receiver.busy) { this._receiver.on = false; this._sync(); }    // start again with it (the engine restarts itself)
+        } else if (name === 'apCarPlay') {
+            this._saved.carplay = CARPLAY_MODES[(CARPLAY_MODES.indexOf(this._saved.carplay) + 1) % CARPLAY_MODES.length];
+            this._save();
+            logger.info('CarPlay-safe: ' + ui.carplayLabel(this._saved.carplay) + ' (now ' + (this._safe() ? 'on' : 'off') + ')');
+            this._sync();
         } else if (name === 'apForget') {
             this._engine.ask({ op: 'forget' }).then(() => { this._note = 'Phones forgotten: each asks for a PIN again.'; this._warn = false; logger.info('paired phones forgotten'); },
                 (err) => { this._note = 'Forget: ' + err.message; this._warn = true; }).then(() => { this._dirty = true; });
@@ -400,7 +443,14 @@ class AirPlayApp extends OnlineApp {
         wf.asking = true;
         this._wifiLink.ask({ op: 'status' }, 15000).then((st) => {
             const was = JSON.stringify(wf.status && wf.status.ifaces.map((i) => [i.name, i.kind, i.ssid, i.clients.length]));
-            wf.status = { ifaces: st.ifaces || [], others: st.others || [], tools: st.tools || [] };
+            wf.status = { ifaces: st.ifaces || [], others: st.others || [], tools: st.tools || [], carplay: st.carplay || null };
+            const cp = st.carplay, seen = !!(cp && cp.running);
+            if (seen !== this._carplaySeen) {
+                this._carplaySeen = seen;
+                logger.info('CarPlay: ' + (seen ? 'running' + (cp.procs && cp.procs.length ? ' (' + cp.procs.join(', ') + ')' : '') +
+                    (cp.phones ? ', ' + cp.phones + ' phone' + (cp.phones === 1 ? '' : 's') + ' on ' + cp.aps.join(', ') : '') : 'not seen'));
+                this._sync();
+            }
             const now = JSON.stringify(wf.status.ifaces.map((i) => [i.name, i.kind, i.ssid, i.clients.length]));
             if (was !== now) logger.info('Wi-Fi: ' + ui.wifiSummary(wf.status));
         }, (err) => { wf.note = 'Wi-Fi: ' + err.message; wf.warn = true; }).then(() => { wf.asking = false; this._dirty = true; });
@@ -432,7 +482,7 @@ class AirPlayApp extends OnlineApp {
         else if (name === 'apWDisc') {
             const iface = this._clientIface();
             wf.note = 'Disconnecting ' + iface + '...'; wf.warn = false;
-            this._wifiLink.ask({ op: 'disconnect', iface: iface }, 15000).then(() => { wf.note = iface + ' disconnected.'; logger.info('Wi-Fi: ' + iface + ' disconnected'); },
+            this._wifiLink.ask({ op: 'disconnect', iface: iface, guard: this._safe() }, 15000).then(() => { wf.note = iface + ' disconnected.'; logger.info('Wi-Fi: ' + iface + ' disconnected'); },
                 (err) => { wf.note = 'Disconnect: ' + err.message; wf.warn = true; }).then(() => { this._wifiStatus(); this._dirty = true; });
         } else {
             const n = /^apWn_(\d+)$/.exec(name), net = n && wf.networks && wf.networks[+n[1]];
@@ -447,7 +497,7 @@ class AirPlayApp extends OnlineApp {
         const wf = this._wifi, iface = this._clientIface();
         if (!iface || wf.scanning) return;
         wf.tab = 'networks'; wf.scanning = true; wf.iface = iface; wf.note = null; wf.warn = false;
-        this._wifiLink.ask({ op: 'scan', iface: iface }, 30000).then((r) => {
+        this._wifiLink.ask({ op: 'scan', iface: iface, guard: this._safe() }, 30000).then((r) => {
             wf.networks = r.networks || [];
             logger.info('Wi-Fi scan on ' + iface + ': ' + wf.networks.length + ' networks');
         }, (err) => { wf.networks = null; wf.note = err.message; wf.warn = true; logger.warn('Wi-Fi scan: ' + err.message); })
@@ -459,7 +509,7 @@ class AirPlayApp extends OnlineApp {
         if (!iface || !ssid) return;
         wf.connecting = ssid; wf.note = 'Connecting ' + iface + ' to "' + ssid + '"...'; wf.warn = false;
         logger.info('Wi-Fi: connecting ' + iface + ' to "' + ssid + '"');
-        this._wifiLink.ask({ op: 'connect', iface: iface, ssid: ssid, psk: psk }, 75000).then((r) => {
+        this._wifiLink.ask({ op: 'connect', iface: iface, ssid: ssid, psk: psk, guard: this._safe() }, 75000).then((r) => {
             wf.note = 'Connected to "' + ssid + '"' + (r.ip ? ': ' + r.ip : ' (no address yet)'); wf.warn = !r.ip;
             logger.info('Wi-Fi: ' + wf.note);
             wf.pass = ''; wf.tab = 'status'; this._view = 'wifi';
@@ -473,7 +523,8 @@ class AirPlayApp extends OnlineApp {
         return {
             view: this._view, focus: this._ui.focus, pressed: this._ui.pressed, note: this._note, warn: this._warn,
             engine: this._engineInfo, receiver: this._receiver, enabled: this._saved.enabled, access: this._saved.access, name: this._saved.name,
-            aspect: this._saved.aspect, phone: this._phone, pin: this._pin && this._pin.pin, mirror: this._mirror,
+            aspect: this._saved.aspect, phone: this._phone, carplay: { mode: this._saved.carplay, safe: this._safe(), seen: this._carplaySeen,
+                light: this._saved.carplayStream !== 'full', status: this._wifi.status ? this._wifi.status.carplay : null }, pin: this._pin && this._pin.pin, mirror: this._mirror,
             video: this._video, parked: this._gate.parked, addresses: this._view === 'home' ? addresses() : null,
             soft: this._receiver.mode === 'soft' || (!this._receiver.on && this._mode() === 'soft'),
             pic: this._view === 'mirror' && this._pic ? { w: this._pic.w, h: this._pic.h, n: this._pic.n } : null,
@@ -579,7 +630,7 @@ class AirPlayApp extends OnlineApp {
         const m = this._model(), logs = this._view === 'logs', r = m.receiver;
         const status = m.pin ? 'Type ' + m.pin + ' on the phone' : m.note || [
             !m.engine ? 'no AirPlay engine' : r.on ? 'Receiver "' + r.name + '" on' : m.enabled ? 'Receiver waiting' : 'Receiver off',
-            m.phone ? m.phone.name + ' ' + (m.phone.state || '') : 'no phone', m.parked ? 'parked' : 'not parked'].join(' · ');
+            m.phone ? m.phone.name + ' ' + (m.phone.state || '') : 'no phone', m.parked ? 'parked' : 'not parked', m.carplay.safe ? 'CarPlay-safe' : 'CarPlay-safe off'].join(' · ');
         this._set(STATUS, 'Text', status);
         this._set('apToggle', 'PrimaryText', logs ? '' : m.enabled ? 'Receiver: on (switch off)' : 'Receiver: off (switch on)');
         this._set('apAspect', 'PrimaryText', logs ? '' : 'Picture shape: ' + ui.aspectLabel(m.aspect) + ' (next)');
@@ -588,6 +639,7 @@ class AirPlayApp extends OnlineApp {
         this._set('apLogs', 'PrimaryText', logs ? 'Close the logs' : 'Logs');
         this._set('apOlder', 'PrimaryText', logs ? 'Older' : '');
         this._set('apNewer', 'PrimaryText', logs ? 'Newer' : '');
+        this._set('apCarPlay', 'PrimaryText', logs ? '' : 'CarPlay-safe: ' + ui.carplayLabel(m.carplay.mode) + (m.carplay.mode === 'auto' ? ' (' + (m.carplay.safe ? 'on' : 'off') + ' now)' : '') + ' (next)');
         const lines = logs ? ui.logLines(logger.lines, this._logPage, LINE_ROWS) : [];
         for (let i = 0; i < LINE_ROWS; i++) this._set('apLine' + i, 'PrimaryText', lines[i] ? ui.logText(lines[i]) : '');
         Promise.resolve(this.rhmiApplication.flush && this.rhmiApplication.flush()).catch(() => { /* next render */ });

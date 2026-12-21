@@ -4,7 +4,8 @@
  * records a frame (renderd draw ops) and returns what a tap can press. The recorder and glyph atlases are Light
  * Logger's (as Remote Play's). Tested and previewed on a desktop.
  *
- *   home     the receiver, the phone, the video path, parked or not; the picture's shape; the buttons; the PIN to type
+ *   home     the receiver, the phone, the video path, CarPlay (and CarPlay-safe), parked or not; the picture's shape;
+ *            the buttons; the PIN to type
  *   mirror   the phone's screen: the video tool draws it on the head unit's display, in the area right of the band; the
  *            band on the left has the picture's shape (Fit, Stretch, 16:9, ...) and Disconnect
  *   wifi     the head unit's Wi-Fi: each interface (the car's access point and the devices on it, or the network the
@@ -187,6 +188,16 @@ const ASPECT_LABEL = { fit: 'Fit', stretch: 'Stretch', '16:9': '16:9', '16:10': 
 function aspectLabel(a) { return ASPECT_LABEL[a] || a; }
 function nextAspect(a) { return ASPECTS[(ASPECTS.indexOf(a) + 1) % ASPECTS.length]; }
 
+/* CarPlay-safe: Auto | On | Off, and the CarPlay row's words */
+function carplayLabel(mode) { return mode === 'on' ? 'On' : mode === 'off' ? 'Off' : 'Auto'; }
+function carplayText(c) {
+    c = c || {};
+    const st = c.status, seen = c.seen === true;
+    const what = seen ? 'Running' : c.seen === false ? 'Not seen' : 'Not known yet';
+    if (!c.safe) return what + '  ·  safe off: sound to the receiver';
+    return what + '  ·  safe: sound stays on CarPlay' + (c.light ? ', 720p' : '');
+}
+
 /* the Mirror screen: the band on the left (the controls), the phone's screen in the rest */
 const BAND = { x: 0, y: 0, w: 300, h: H };
 const VIDEO = { x: 320, y: 0, w: W - 320, h: H };
@@ -231,12 +242,14 @@ function home(rec, m, targets) {
         !v.probe ? 'Checking the decoders (up to a minute)...' : v.probe.why ? v.probe.why :
         v.probe.decoder + (v.probe.auto ? ' (the head unit\'s choice)' : v.probe.hardware ? ' (hardware)' : ' (software)') + '  ·  ' + (v.probe.sink || 'no display');
     row(rec, col(0), line(1), 760, 'Video', vtext, m.soft ? 'warn' : !v.tool ? 'bad' : !v.probe ? 'warn' : v.probe.decoder && v.probe.hardware ? 'ok' : v.probe.decoder ? 'warn' : 'bad');
-    row(rec, col(1), line(1), 760, 'Access', m.access === 'open' ? 'Open: any phone on the network' : 'A PIN the first time a phone connects', m.access === 'open' ? 'warn' : 'ok');
+    const cp = m.carplay || {};
+    row(rec, col(1), line(1), 760, 'CarPlay', carplayText(cp), cp.safe ? 'ok' : cp.seen ? 'warn' : 'none');
     const wf = m.wifi || {};
     row(rec, col(0), line(2), 760, 'Wi-Fi', !wf.tool ? 'AirPlay Wi-Fi not installed' : wifiSummary(wf.status), !wf.tool ? 'none' : wf.status && wf.status.ifaces.length ? 'ok' : 'warn');
     row(rec, col(1), line(2), 760, 'Car', m.parked === true ? 'Parked: mirroring allowed' : m.parked === false ? 'Moving: only while parked' : 'Waiting for the speed', m.parked === true ? 'ok' : m.parked === false ? 'bad' : 'warn');
     rec.text('small', 'ON THE IPHONE OR IPAD', col(0), line(3), C.faint, 'left', 3);
-    rec.text('body', fit(rec, 'body', 'The phone on the car\'s Wi-Fi (or the car on the phone\'s hotspot): Control Center > Screen Mirroring > ' + (r.name || m.name || 'iDrive'), 1570), col(0), line(3) + 54, C.text);
+    rec.text('body', fit(rec, 'body', (cp.seen ? 'With CarPlay connected, on the same phone' : 'The phone on the car\'s Wi-Fi (or the car on the phone\'s hotspot)') +
+        ': Control Center > Screen Mirroring > ' + (r.name || m.name || 'iDrive'), 1570), col(0), line(3) + 54, C.text);
 
     const bx = 1800, bw = 470, gap = 22;
     if (m.pin) {
@@ -261,8 +274,9 @@ function home(rec, m, targets) {
         b(0, 2, 'apForget', 'Forget phones', { disabled: !e });
         b(1, 0, 'apWifi', 'Wi-Fi');
         b(1, 1, 'apLogs', 'Logs');
+        b(1, 2, 'apCarPlay', 'CarPlay-safe: ' + carplayLabel(cp.mode), { fill: cp.safe ? [33, 43, 64, 255] : null });
     }
-    rec.text('small', 'Not affiliated with Apple. AirPlay, iPhone and iPad are Apple\'s trademarks. Mirroring only while parked.', 90, 700, C.faint);
+    rec.text('small', 'Not affiliated with Apple. AirPlay, CarPlay, iPhone and iPad are Apple\'s trademarks. Mirroring only while parked; leave the app and CarPlay is back.', 90, 700, C.faint);
 }
 
 /* Mirror: transparent where the phone's screen is (the video tool draws it there), the band on the left. Without
@@ -363,12 +377,17 @@ function wifi(rec, m, targets) {
         });
     }
     const bx = 2050, bw = W - 90 - bx, bh = 86, g = 18;
-    const st = wf.status, client = st && st.ifaces.filter((i) => i.kind !== 'ap')[0];
+    const st = wf.status, client = st && st.ifaces.filter((i) => i.kind === 'station')[0] || st && st.ifaces.filter((i) => i.kind !== 'ap')[0];
+    // CarPlay-safe: the client shares a radio with CarPlay's access point: scan, connect and disconnect left alone
+    const held = !!(m.carplay && m.carplay.safe && client && client.guard);
     pill(rec, m, targets, 'apWStatus', 'Status', bx, 120, bw, bh, { fill: wf.tab !== 'networks' ? [33, 43, 64, 255] : null, disabled: !wf.tool });
-    pill(rec, m, targets, 'apWScan', wf.scanning ? 'Scanning...' : 'Scan networks', bx, 120 + (bh + g), bw, bh, { fill: wf.tab === 'networks' ? [33, 43, 64, 255] : null, disabled: !wf.tool || wf.scanning });
-    pill(rec, m, targets, 'apWDisc', client && client.ssid ? 'Disconnect ' + fit(rec, 'body', client.ssid, bw - 240) : 'Disconnect', bx, 120 + 2 * (bh + g), bw, bh, { disabled: !(client && client.ssid) || !!wf.connecting });
+    pill(rec, m, targets, 'apWScan', wf.scanning ? 'Scanning...' : 'Scan networks', bx, 120 + (bh + g), bw, bh, { fill: wf.tab === 'networks' ? [33, 43, 64, 255] : null, disabled: !wf.tool || wf.scanning || held });
+    pill(rec, m, targets, 'apWDisc', client && client.ssid ? 'Disconnect ' + fit(rec, 'body', client.ssid, bw - 240) : 'Disconnect', bx, 120 + 2 * (bh + g), bw, bh, { disabled: !(client && client.ssid) || !!wf.connecting || held });
     pill(rec, m, targets, 'apClose', 'Back', bx, 120 + 4 * (bh + g), bw, bh);
-    rec.text('small', fit(rec, 'small', 'Connecting may drop wireless CarPlay for a while.', bw), bx, 120 + 3 * (bh + g) + 50, C.faint);
+    if (held) {
+        rec.text('small', 'CARPLAY-SAFE', bx, 120 + 3 * (bh + g) + 30, C.green, 'left', 3);
+        rec.text('small', fit(rec, 'small', client.name + ' is CarPlay\'s radio: left alone', bw), bx, 120 + 3 * (bh + g) + 70, C.dim);
+    } else rec.text('small', fit(rec, 'small', 'Connecting may drop wireless CarPlay for a while.', bw), bx, 120 + 3 * (bh + g) + 50, C.faint);
 }
 
 /* the password keyboard: letters (Shift), digits, a page of symbols */
@@ -437,4 +456,4 @@ function toScreen(pl, r) {
 }
 
 module.exports = { W, H, OP, C, LOG_PER_PAGE, BAND, VIDEO, PIC_ID, ASPECTS, KEYS, Recorder, shapeRect, wifiLines, wifiSummary, draw, hit, placement, toScreen, atlas, pack, fit, logPages, logLines, logText,
-    aspectLabel, nextAspect };
+    aspectLabel, nextAspect, carplayLabel, carplayText };
