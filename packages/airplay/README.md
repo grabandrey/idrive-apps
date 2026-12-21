@@ -74,7 +74,7 @@ While it's on:
 
 | | What it does | Why |
 |---|---|---|
-| **Sound** | The receiver doesn't offer AirPlay audio (feature bit 9 left out of its announcement) | Mirroring to a receiver that offers audio moves the phone's sound to it, and the car can't play it: music, calls, Siri and directions would go silent. Without the offer, the phone keeps its sound where it was: on CarPlay |
+| **Sound** | The receiver doesn't offer AirPlay audio: feature bit 9 left out of its announcement, and no `_raop._tcp` service (AirPlay audio's own) | Mirroring to a receiver that offers audio moves the phone's sound to it, and the car can't play it: music, calls, Siri and directions would go silent. Without either, iOS mirrors the screen alone and keeps its sound on the phone (seen with another receiver that did the same), which with CarPlay connected means on CarPlay |
 | **Stream** | The phone is asked for 1280x720 at 30 fps, not 1920x1080 at 60 | The head unit's hardware decoder is decoding CarPlay at the same time. `"carplayStream": "full"` in `airplay.json` asks for the full stream anyway |
 | **Wi-Fi** | No scan, connect or disconnect on an interface that shares a radio with the access point a phone is on (the Wi-Fi tool refuses them; the buttons are greyed out and say why). An interface on a radio of its own is left free | A scan or another network on that radio moves it off CarPlay's channel, and wireless CarPlay drops |
 
@@ -83,9 +83,15 @@ What it never changes, on or off: the receiver has its **own identity** (a rando
 finds the phone **through the head unit's own Bonjour daemon** when there is one, the one wireless CarPlay runs on, as a
 second, separate service beside CarPlay's. It only listens; it changes nothing on the car's access point.
 
-**If "iDrive" doesn't show** under Screen Mirroring with CarPlay-safe on, iOS may want the audio offer for that phone:
-switch CarPlay-safe **Off** and try again. Mirroring then works as before, but the phone's sound goes to the receiver
+**If "iDrive" doesn't show** under Screen Mirroring with CarPlay-safe on, the iOS version on that phone may want the
+audio offer: switch CarPlay-safe **Off** and try again. Mirroring then works as before, but the phone's sound goes to the receiver
 (and nowhere) while it mirrors; in Control Center, the phone's audio output picker can send it back to the car.
+
+**Tested together** (`tools/test_airplay.js`, "CarPlay and AirPlay together"): a stand-in wireless CarPlay (its service
+in the head unit's Bonjour, its own AirPlay server on port 7000, a phone's session with it) runs while the real engine
+starts, restarts three times and stops beside it. CarPlay's registration, server and the phone's session stay up
+throughout; the receiver uses its own id and port, adds only its own `_airplay._tcp` service (no audio service), and
+leaves UDP 5353 to the head unit's Bonjour.
 
 > Untested with CarPlay on a car. Whether iOS shows Screen Mirroring while that phone is on CarPlay is iOS's choice and
 > may change between versions; the receiver is reachable on CarPlay's Wi-Fi link either way.

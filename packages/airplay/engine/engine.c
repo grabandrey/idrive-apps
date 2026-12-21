@@ -36,7 +36,8 @@
  *   <- {"ev":"net","how":"wlan0 192.168.1.1 fe80::1, ..."}  where the phone can find it (mdns_ifaces.c)
  *
  * Sound: not played (the car's audio is BMW's). Normally the phone's sound goes nowhere while it mirrors; CarPlay-safe
- * ("keepSound") leaves AirPlay's audio feature out of the announcement, so the phone's sound can stay on CarPlay.
+ * ("keepSound") leaves AirPlay's audio out of the announcement (feature bit 9, and no _raop._tcp service), so iOS mirrors
+ * the screen alone and the phone's sound stays on CarPlay.
  * Built by build.sh: static, musl, for x86_64 and aarch64.
  */
 #define _GNU_SOURCE
@@ -524,7 +525,9 @@ static const char *receiver_start(void)
 	if(err || !S.dnssd) { receiver_stop(); return "cannot set up the announcement"; }
 	features(S.dnssd, S.pin, S.keep_sound);
 	raop_set_dnssd(S.raop, S.dnssd);
-	if(dnssd_register_raop(S.dnssd, S.port) || dnssd_register_airplay(S.dnssd, S.port))
+	/* CarPlay-safe: no _raop._tcp either (AirPlay audio's own service). With neither it nor feature bit 9, iOS mirrors the
+	 * screen alone and keeps its sound where it was: on CarPlay */
+	if((!S.keep_sound && dnssd_register_raop(S.dnssd, S.port)) || dnssd_register_airplay(S.dnssd, S.port))
 	{
 		receiver_stop();
 		return "cannot announce the receiver (UDP 5353 in use, or no multicast)";

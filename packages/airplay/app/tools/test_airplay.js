@@ -291,6 +291,7 @@ test('engine: through the head unit\'s Bonjour when it has one (as wireless CarP
     }).then((r) => {
         const air = r.got.filter((g) => g.type === '_airplay._tcp')[0];
         ok(air && !(features(air.txt) & 0x200) && (features(air.txt) & 0x80), 'CarPlay-safe: no AirPlay audio offered (bit 9 off), screen mirroring still (bit 7)');
+        eq(r.got.map((g) => g.type), ['_airplay._tcp'], 'CarPlay-safe: no _raop._tcp (AirPlay audio\'s own service) either');
         ok(!(features(air.txt) & 0x80000000) && /pw=true/.test(air.txt), 'CarPlay-safe: the rest as usual');
         eq(r.status.keepSound, true, 'the engine says so');
         return run({}, -65548);
@@ -299,6 +300,126 @@ test('engine: through the head unit\'s Bonjour when it has one (as wireless CarP
         ok(!/Bonjour/.test(r.status.network) && r.status.advertising, 'refused: its own responder instead (' + r.status.network + ')');
         return run({ IDA_MDNS_SYSTEM: '0' }, 0);
     }).then((r) => eq(r.got.length, 0, 'IDA_MDNS_SYSTEM=0: the daemon left alone'));
+});
+
+/* a Bonjour registration as a client of the daemon sends it (CarPlay's own, in the next test) */
+function daemonRegister(sockPath, name, type, port, txt) {
+    const z = (x) => Buffer.concat([Buffer.from(x), Buffer.from([0])]);
+    const t = Buffer.from(txt, 'latin1');
+    const p = Buffer.alloc(2); p.writeUInt16BE(port, 0);
+    const tl = Buffer.alloc(2); tl.writeUInt16BE(t.length, 0);
+    const body = Buffer.concat([Buffer.alloc(8), z(name), z(type), z(''), z(''), p, tl, t]);
+    const h = Buffer.alloc(28); h.writeUInt32BE(1, 0); h.writeUInt32BE(body.length, 4); h.writeUInt32BE(5, 12);
+    return new Promise((resolve, reject) => {
+        const c = net.createConnection(sockPath, () => c.write(Buffer.concat([h, body])));
+        c.once('data', (d) => resolve(Object.assign(c, { err: d.readInt32BE(0) })));
+        c.on('error', reject);
+    });
+}
+
+/* the sockets a process holds that are bound to a UDP port (its /proc fds against /proc/net/udp and udp6) */
+function udpPortsOf(pid) {
+    const inodes = {};
+    try { fs.readdirSync('/proc/' + pid + '/fd').forEach((f) => { const l = fs.readlinkSync('/proc/' + pid + '/fd/' + f); const m = /^socket:\[(\d+)\]$/.exec(l); if (m) inodes[m[1]] = true; }); } catch (e) { return null; }
+    const ports = [];
+    ['/proc/net/udp', '/proc/net/udp6'].forEach((f) => {
+        let t = '';
+        try { t = fs.readFileSync(f, 'utf8'); } catch (e) { return; }
+        t.split('\n').slice(1).forEach((l) => { const c = l.trim().split(/\s+/); if (c.length > 9 && inodes[c[9]]) ports.push(parseInt(c[1].split(':')[1], 16)); });
+    });
+    return ports;
+}
+
+/* ---- CarPlay and the receiver together: a stand-in wireless CarPlay (its service in the head unit's Bonjour, its own
+ * AirPlay server, a phone connected to it) stays untouched while the receiver starts, restarts and stops beside it ---- */
+test('CarPlay and AirPlay together: the receiver runs beside a connected CarPlay without touching it', () => {
+    if (process.arch !== 'x64' || process.platform !== 'linux') return;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-carplay-'));
+    const daemonSock = path.join(dir, 'mdnsd');
+    const d = fakeDaemon(daemonSock, 0);
+    const CARPLAY_ID = '00:1a:37:4b:20:9c';      // the car's own id, as CarPlay announces it
+    // CarPlay's AirPlay server (it answers /info) and the phone's session with it, open all along
+    let carplayHits = 0;
+    const carplay = net.createServer((c) => {
+        c.on('data', (b) => {
+            if (!/^GET \/info/.test(String(b))) { c.write('RTSP/1.0 200 OK\r\nCSeq: 9\r\nContent-Length: 0\r\n\r\n'); return; }
+            carplayHits++;
+            const body = 'carplay ' + CARPLAY_ID;
+            c.write('RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-Length: ' + body.length + '\r\n\r\n' + body);
+        });
+        c.on('error', () => {});
+    });
+    let cpPort = 0, cpReg = null, phone = null, phoneClosed = false, proc = null, l = null;
+    const ask = (port) => new Promise((resolve, reject) => {
+        const c = net.createConnection(port, '127.0.0.1', () => c.write('GET /info RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: AirPlay/690.7.1\r\n\r\n'));
+        let buf = Buffer.alloc(0);
+        c.on('data', (x) => { buf = Buffer.concat([buf, x]); const i = buf.indexOf('\r\n\r\n'), len = /Content-Length: (\d+)/i.exec(buf.toString('latin1')); if (i > 0 && len && buf.length >= i + 4 + +len[1]) { c.destroy(); resolve(buf.toString('latin1')); } });
+        c.on('error', reject);
+        setTimeout(() => { c.destroy(); reject(new Error('no /info answer on ' + port)); }, 5000);
+    });
+    const phoneAlive = () => new Promise((resolve) => {
+        if (phoneClosed) { resolve(false); return; }
+        phone.once('data', (b) => resolve(/^RTSP\/1\.0 200/.test(String(b))));
+        phone.write('OPTIONS * RTSP/1.0\r\nCSeq: 9\r\n\r\n');
+        setTimeout(() => resolve(false), 2000);
+    });
+    const start = () => l.ask({ op: 'start', name: 'iDrive', access: 'pin', video: {}, carplay: { keepSound: true, width: 1280, height: 720, fps: 30 } });
+    const done = () => { if (l) l.close(); if (proc) proc.kill(); if (phone) phone.destroy(); if (cpReg) cpReg.destroy(); carplay.close(); d.srv.close(); };
+    return new Promise((resolve) => carplay.listen(7000, '127.0.0.1', () => resolve()).on('error', () => carplay.listen(0, '127.0.0.1', () => resolve())))
+        .then(() => {
+            cpPort = carplay.address().port;
+            return daemonRegister(daemonSock, 'BMW 41822', '_airplay._tcp', cpPort, '\x15deviceid=' + CARPLAY_ID + '\x14features=0x5A7FFFF7,0x1');
+        })
+        .then((c) => {
+            cpReg = c;
+            eq(c.err, 0, 'CarPlay\'s service registered with the head unit\'s Bonjour');
+            return new Promise((resolve) => { phone = net.createConnection(cpPort, '127.0.0.1', resolve); phone.on('close', () => { phoneClosed = true; }); phone.on('error', () => {}); });
+        })
+        .then(() => {
+            proc = cp.spawn(path.join(ENGINE, 'bin/x86_64/ida-airplay-engine'), [path.join(dir, 'run'), path.join(dir, 'data')],
+                { stdio: 'ignore', env: Object.assign({}, process.env, { IDA_MDNS_SOCKET: daemonSock }) });
+            const sock = path.join(dir, 'run', 'engine.sock');
+            l = new links.JsonLink('AirPlay engine', sock, log, { retryMs: 50, timeoutMs: 10000 });
+            return until(() => links.isSocket(sock), 5000, 'socket').then(() => { l.connect(); return until(() => l.ready, 5000, 'connection'); });
+        })
+        .then(() => l.ask({ op: 'hello' }))
+        .then((h) => {
+            ok(h.deviceId.toLowerCase() !== CARPLAY_ID && (parseInt(h.deviceId.slice(0, 2), 16) & 2), 'its own id, never the car\'s (CarPlay\'s)');
+            return start();
+        })
+        .then((r) => {
+            ok(r.port !== cpPort && r.port !== 7000, 'its own port (' + r.port + '), not CarPlay\'s (' + cpPort + ')');
+            return wait(300).then(() => Promise.all([ask(r.port), ask(cpPort)]));
+        })
+        .then((both) => {
+            ok(/^RTSP\/1\.0 200/.test(both[0]) && both[0].indexOf('bplist00') > 0 && both[0].indexOf(CARPLAY_ID) < 0, 'the receiver answers a phone itself');
+            eq(both[1].slice(-('carplay ' + CARPLAY_ID).length), 'carplay ' + CARPLAY_ID, 'CarPlay still answers on its own port, as itself');
+            const ours = d.got.filter((g) => g.name !== 'BMW 41822');
+            eq(ours.map((g) => [g.type, g.name]), [['_airplay._tcp', 'iDrive']], 'beside CarPlay in the same Bonjour: one service, its own name, no audio service');
+            ok(!/00:1a:37:4b:20:9c/i.test(ours[0].txt), 'nothing of CarPlay\'s in it');
+            const udp = udpPortsOf(proc.pid);
+            if (udp) ok(udp.indexOf(5353) < 0, 'with the head unit\'s Bonjour there: UDP 5353 left to it (the receiver holds ' + JSON.stringify(udp) + ')');
+            return phoneAlive();
+        })
+        .then((alive) => {
+            ok(alive, 'the phone\'s CarPlay session: still up');
+            // the receiver goes off and on (CarPlay-safe switched, the app closed and opened, the car moved) three times
+            const cycle = () => l.ask({ op: 'stop' }).then(() => wait(100)).then(start).then(() => wait(100));
+            return cycle().then(cycle).then(cycle);
+        })
+        .then(() => Promise.all([phoneAlive(), ask(cpPort)]))
+        .then((r) => {
+            ok(r[0] && r[1].indexOf(CARPLAY_ID) > 0, 'after three restarts: the phone\'s CarPlay session and CarPlay\'s server both still up');
+            ok(!cpReg.destroyed && !d.got.filter((g) => g.name === 'BMW 41822')[0].closed, 'CarPlay\'s Bonjour registration: still held');
+            eq(d.got.filter((g) => g.name === 'BMW 41822').length, 1, 'and never registered again or changed by the receiver');
+            return l.ask({ op: 'stop' }).then(() => { proc.kill(); return wait(300); });
+        })
+        .then(() => Promise.all([phoneAlive(), ask(cpPort)]))
+        .then((r) => {
+            ok(r[0] && r[1].indexOf(CARPLAY_ID) > 0, 'the receiver gone: CarPlay untouched');
+            ok(carplayHits >= 3, 'CarPlay answered every time');
+            done();
+        }, (e) => { done(); throw e; });
 });
 
 /* ---- no GStreamer: the engine's pictures (frames.js), drawn here ---- */
