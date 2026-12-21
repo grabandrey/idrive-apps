@@ -18,6 +18,7 @@
     var LY = node ? require('./layouts.js') : root.DASH_LAYOUTS;
     var CH = node ? require('./channels.js') : root.DASH_CHANNELS;
     var FONT = node ? require('./font.js') : root.DASH_FONT;
+    var VW = node ? require('./view.js') : root.DASH_VIEW;
 
     var SLOT = { speed: 'x', rpm: 'y', coolant: 'z', oil: 'w' };
 
@@ -35,6 +36,7 @@
     /* the warn point as GLSL: the redline uniform for rpm when the layout sets none, else a constant, or null */
     function warnOf(el) {
         if (el.warn !== null && el.warn !== undefined) return f(el.warn);
+        if (!el.channel) return null;
         var w = CH.CHANNELS[el.channel].warn;
         if (w === 'redline') return 'u_misc.x';
         return w === null ? null : f(w);
@@ -50,15 +52,33 @@
         var a = CH.tokens(s, { speedUnit: 'kmh', tempUnit: 'C' }), b = CH.tokens(s, { speedUnit: 'mph', tempUnit: 'F' });
         return Math.max(measure(style, a, spacing), measure(style, b, spacing));
     }
+    /* how far the glyphs of s reach above (top, negative) and below (bottom) the baseline */
+    function vext(style, s) {
+        var st = FONT[style], top = 0, bottom = 0;
+        for (var i = 0; i < s.length; i++) {
+            var g = st.glyphs[s[i]];
+            if (!g || !g[4]) continue;
+            top = Math.min(top, g[2]); bottom = Math.max(bottom, g[2] + g[4]);
+        }
+        return { top: top, bottom: bottom };
+    }
     function textBox(el) {
-        var w, style = el.style, st = FONT[style];
+        var w, style = el.style, v;
         if (el.type === 'number') {
-            w = measure(style, '0', 0) * (CH.CHANNELS[el.channel].chars + 1);
-            if (el.suffix) w += 4 + widest(el.suffixStyle, el.suffix, 0);
-        } else if (el.type === 'gear') w = measure(style, 'M', 0);
-        else w = widest(style, el.text, el.spacing);
+            w = measure(style, '0', 0) * CH.CHANNELS[el.channel].chars + 2;
+            v = vext(style, '0123456789');
+            if (el.suffix) {
+                w += 4 + widest(el.suffixStyle, el.suffix, 0);
+                var sv = vext(el.suffixStyle, CH.tokens(el.suffix, { speedUnit: 'kmh', tempUnit: 'C' }) + CH.tokens(el.suffix, { speedUnit: 'mph', tempUnit: 'F' }));
+                v = { top: Math.min(v.top, sv.top), bottom: Math.max(v.bottom, sv.bottom) };
+            }
+        } else if (el.type === 'gear') { w = measure(style, 'M', 0); v = vext(style, 'PRNDSM0123456789'); }
+        else {
+            w = widest(style, el.text, el.spacing);
+            v = vext(style, CH.tokens(el.text, { speedUnit: 'kmh', tempUnit: 'C' }) + CH.tokens(el.text, { speedUnit: 'mph', tempUnit: 'F' }));
+        }
         var x0 = el.align === 'center' ? el.x - w / 2 : el.align === 'right' ? el.x - w : el.x;
-        return { x0: x0 - 6, x1: x0 + w + 6, y0: el.y - st.ascent - 6, y1: el.y + st.descent + 6 };
+        return { x0: x0 - 4, x1: x0 + w + 4, y0: el.y + v.top - 3, y1: el.y + v.bottom + 3 };
     }
 
     var LIB = [
@@ -75,28 +95,72 @@
         '    return (x - (a1 - a0) * 0.5) * 0.0174533 * L;',
         '}',
         '',
-        '/* a dial: track, fill to the value (warn colour past the warn point), ticks, a red zone outside */',
-        'void arc(vec2 q, float R, float HW, float START, float SWEEP, float NT, float v, float ok, float mn, float mx,',
-        '         float warnV, float hasWarn, vec3 fc, inout vec3 col, inout float a) {',
+        '/* a dial: track, fill to the value (warn colour past the warn point), major and minor ticks with their',
+        '   outer end at TR, a red zone outside; TRK / FIL 0 leave the track / the fill out */',
+        'void arc(vec2 q, float R, float HW, float START, float SWEEP, float NT, float MINOR, float TR, float TL, float TRK, float FIL,',
+        '         float v, float ok, float mn, float mx, float warnV, float hasWarn, vec3 fc, inout vec3 col, inout float a) {',
         '    float L = length(q);',
-        '    if (L > R + HW + 12.0 || L < R - HW - 30.0) return;',
+        '    if (L > max(R + HW, TR) + 12.0 || L < min(R - HW, TR - TL) - 4.0) return;',
         '    float rel = mod(degrees(atan(q.x, -q.y)) - START, 360.0);',
         '    float dr = abs(L - R) - HW;',
-        '    over(col, a, TRACK, aa(max(dr, angD(rel, 0.0, SWEEP, L))));',
+        '    if (TRK > 0.5) over(col, a, TRACK, aa(max(dr, angD(rel, 0.0, SWEEP, L))));',
         '    float wf = hasWarn > 0.5 ? clamp((warnV - mn) / (mx - mn), 0.0, 1.0) : 2.0;',
-        '    if (wf < 0.999) over(col, a, WARN, aa(max(abs(L - (R + HW + 5.0)) - 1.5, angD(rel, wf * SWEEP, SWEEP, L))) * 0.9);',
+        '    float rr = (TRK > 0.5 || FIL > 0.5) ? R + HW + 5.0 : TR + 5.0;',
+        '    if (wf < 0.999) over(col, a, WARN, aa(max(abs(L - rr) - 1.5, angD(rel, wf * SWEEP, SWEEP, L))) * 0.9);',
         '    float fr = clamp((v - mn) / (mx - mn), 0.0, 1.0);',
-        '    if (ok > 0.5 && fr > 0.001) over(col, a, (hasWarn > 0.5 && v >= warnV) ? WARN : fc, aa(max(dr, angD(rel, 0.0, fr * SWEEP, L))));',
+        '    if (FIL > 0.5 && ok > 0.5 && fr > 0.001) over(col, a, (hasWarn > 0.5 && v >= warnV) ? WARN : fc, aa(max(dr, angD(rel, 0.0, fr * SWEEP, L))));',
         '    if (NT > 1.5) {',
+        '        float NS = (NT - 1.0) * (MINOR + 1.0);',
         '        float rs = rel > SWEEP + (360.0 - SWEEP) * 0.5 ? rel - 360.0 : rel;',
-        '        float tt = rs / SWEEP * (NT - 1.0);',
+        '        float tt = rs / SWEEP * NS;',
         '        float k = floor(tt + 0.5);',
-        '        if (k >= 0.0 && k <= NT - 1.0) {',
-        '            float off = (tt - k) * SWEEP / (NT - 1.0) * 0.0174533 * L;',
-        '            float dt = max(abs(off) - 1.2, abs(L - (R - HW - 13.0)) - 6.0);',
-        '            over(col, a, (wf < 0.999 && k / (NT - 1.0) >= wf - 0.001) ? WARN : DIM, aa(dt) * 0.9);',
+        '        if (k >= 0.0 && k <= NS) {',
+        '            float major = mod(k, MINOR + 1.0) < 0.5 ? 1.0 : 0.0;',
+        '            float len = major > 0.5 ? TL : TL * 0.5;',
+        '            float off = (tt - k) * SWEEP / NS * 0.0174533 * L;',
+        '            float dt = max(abs(off) - (major > 0.5 ? 1.3 : 0.8), abs(L - (TR - len * 0.5)) - len * 0.5);',
+        '            vec3 tcol = (wf < 0.999 && k / NS >= wf - 0.001) ? WARN : (major > 0.5 ? TEXT : DIM);',
+        '            over(col, a, tcol, aa(dt) * (major > 0.5 ? 0.95 : 0.6));',
         '        }',
         '    }',
+        '}',
+        '',
+        '/* a needle from R0 to R1, thinner to its tip, with a soft glow and a fading trail of TRAIL degrees behind it */',
+        'void needle(vec2 q, float R0, float R1, float W, float START, float SWEEP, float v, float ok, float mn, float mx,',
+        '            float TRAIL, vec3 c, inout vec3 col, inout float a) {',
+        '    float L = length(q);',
+        '    if (L > R1 + 14.0) return;',
+        '    float fr = ok > 0.5 ? clamp((v - mn) / (mx - mn), 0.0, 1.0) : 0.0;',
+        '    float th = radians(START + fr * SWEEP);',
+        '    vec2 dir = vec2(sin(th), -cos(th));',
+        '    float along = dot(q, dir);',
+        '    float side = abs(q.x * dir.y - q.y * dir.x);',
+        '    float hw = mix(W * 0.5, W * 0.22, clamp((along - R0) / max(R1 - R0, 1.0), 0.0, 1.0));',
+        '    float d = max(side - hw, max(R0 - along, along - R1));',
+        '    if (TRAIL > 0.5 && ok > 0.5 && L > R0 && L < R1) {',
+        '        float behind = fr * SWEEP - mod(degrees(atan(q.x, -q.y)) - START, 360.0);',
+        '        if (behind > 0.0 && behind < TRAIL) { float k = 1.0 - behind / TRAIL; over(col, a, c, k * k * 0.32 * smoothstep(R0, R1, L)); }',
+        '    }',
+        '    float m = ok > 0.5 ? 1.0 : 0.35;',
+        '    over(col, a, c, exp(-max(d, 0.0) / 5.0) * 0.45 * (1.0 - aa(d)) * m);',
+        '    over(col, a, mix(c, vec3(1.0), 0.15), aa(d) * m);',
+        '}',
+        '',
+        '/* a rounded translucent panel, a little lighter at its top, with a fine light border */',
+        'void card(vec2 p, vec2 c, vec2 hb, float RAD, vec3 fc, float OP, float BRD, inout vec3 col, inout float a) {',
+        '    vec2 q = p - c;',
+        '    if (abs(q.x) > hb.x + 3.0 || abs(q.y) > hb.y + 3.0) return;',
+        '    float d = sdBox(q, hb, RAD);',
+        '    over(col, a, fc * (1.0 + 0.22 * clamp(-q.y / hb.y, -1.0, 1.0)), aa(d) * OP);',
+        '    if (BRD > 0.5) over(col, a, vec3(1.0), aa(abs(d + 0.75) - 0.6) * 0.13);',
+        '}',
+        '',
+        '/* a dial face (darker to its edge with GLOW), or a ring RING px wide */',
+        'void circle(vec2 q, float R, float RING, vec3 fc, float OP, float GLOW, inout vec3 col, inout float a) {',
+        '    float L = length(q);',
+        '    if (L > R + RING + 3.0) return;',
+        '    if (RING > 0.0) { over(col, a, fc, aa(abs(L - R) - RING * 0.5) * OP); return; }',
+        '    over(col, a, GLOW > 0.5 ? fc * mix(1.6, 0.3, pow(L / R, 1.6)) : fc, aa(L - R) * OP);',
         '}',
         '',
         '/* a horizontal bar: track (in segments when SEG > 0), fill, a warn tick */',
@@ -145,12 +209,30 @@
         layout.elements.forEach(function (el, i) {
             var c = el.channel && SLOT[el.channel];
             var v = c ? 'u_ch.' + c : '', ok = c ? 'u_ok.' + c : '';
-            var w = el.channel ? warnOf(el) : null;
+            var w = el.channel || el.warn !== undefined ? warnOf(el) : null;
             var warnArgs = w === null ? '0.0, 0.0' : w + ', 1.0';
             var line = '    /* ' + i + ' ' + el.type + (el.channel ? ' ' + el.channel : '') + ' */ ';
             if (el.type === 'arc') {
+                var tickR = el.tickR === null || el.tickR === undefined ? el.r - el.width / 2 - 7 : el.tickR;
                 body.push(line + 'arc(p - ' + v2(el.cx, el.cy) + ', ' + [f(el.r), f(el.width / 2), f(el.start), f(el.sweep), f(el.ticks),
+                    f(el.minor), f(tickR), f(el.tickLen), f(el.track ? 1 : 0), f(el.fill ? 1 : 0),
                     v, ok, f(el.min), f(el.max), warnArgs, colour(el.color, layout)].join(', ') + ', col, a);');
+            } else if (el.type === 'needle') {
+                body.push(line + 'needle(p - ' + v2(el.cx, el.cy) + ', ' + [f(el.inner), f(el.r), f(el.width), f(el.start), f(el.sweep),
+                    v, ok, f(el.min), f(el.max), f(el.trail), colour(el.color, layout)].join(', ') + ', col, a);');
+            } else if (el.type === 'card') {
+                body.push(line + 'card(p, ' + v2(el.x + el.w / 2, el.y + el.h / 2) + ', ' + v2(el.w / 2, el.h / 2) + ', ' +
+                    [f(Math.min(el.radius, el.w / 2, el.h / 2)), colour(el.color, layout), f(el.opacity), f(el.border ? 1 : 0)].join(', ') + ', col, a);');
+            } else if (el.type === 'circle') {
+                body.push(line + 'circle(p - ' + v2(el.cx, el.cy) + ', ' + [f(el.r), f(el.ring), colour(el.color, layout), f(el.opacity), f(el.glow ? 1 : 0)].join(', ') + ', col, a);');
+            } else if (el.type === 'scale') {
+                VW.scalePoints(el).forEach(function (pt) {
+                    var hw = measure(el.style, pt.text, 0) / 2 + 4, ve = vext(el.style, pt.text);
+                    var inB = 'p.x > ' + f(pt.x - hw) + ' && p.x < ' + f(pt.x + hw) + ' && p.y > ' + f(pt.y + ve.top - 3) + ' && p.y < ' + f(pt.y + ve.bottom + 3);
+                    var red = w !== null ? ' && ' + f(pt.v) + ' >= ' + w + ' - 0.5' : '';
+                    text.push('    if (' + inB + ') tc = ' + colour(el.color, layout) + ';');
+                    if (red) text.push('    if (' + inB + red + ') tc = WARN;');
+                });
             } else if (el.type === 'bar') {
                 body.push(line + 'bar(p, ' + [f(el.x), f(el.y), f(el.w), f(el.h), f(el.segments), v, ok, f(el.min), f(el.max),
                     warnArgs, colour(el.color, layout)].join(', ') + ', col, a);');

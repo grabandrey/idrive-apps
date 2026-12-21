@@ -2,70 +2,100 @@
  * Dash: the built-in layouts. Each is the same JSON a layout file in /var/opt/ida-dash-cluster/layouts/
  * holds (layouts.js describes the format); open design/preview.html to see them and to make your own.
  *
+ * The look: black, round dial faces with fine ticks and numbers, slim needles with a glowing trail, frosted
+ * rounded cards, Inter type. Every layout here shares one palette; only the accent differs.
+ *
  * Works in Node (module.exports) and in a browser (window.DASH_BUILTIN).
  */
 (function (root) {
+    var PALETTE = { text: '#ffffff', dim: '#8e8e93', track: '#2c2c2e', warn: '#ff453a', card: '#1c1c1e' };
+    function palette(accent) { var p = { accent: accent }; Object.keys(PALETTE).forEach(function (k) { p[k] = PALETTE[k]; }); return p; }
+
+    /* a dial: face, rim, a thin progress ring, ticks, numbers, needle */
+    function dial(ch, cx, cy, max, ticks, minor, step, divide) {
+        return [
+            { type: 'circle', cx: cx, cy: cy, r: 228, color: '#121316', glow: true },
+            { type: 'circle', cx: cx, cy: cy, r: 228, ring: 1.5, color: '#ffffff', opacity: 0.1 },
+            { type: 'arc', channel: ch, cx: cx, cy: cy, r: 216, width: 3, max: max, ticks: 0 },
+            { type: 'arc', channel: ch, cx: cx, cy: cy, r: 204, track: false, fill: false, max: max, ticks: ticks, minor: minor, tickR: 204, tickLen: 14 },
+            { type: 'scale', channel: ch, cx: cx, cy: cy, r: 168, max: max, step: step, divide: divide },
+            { type: 'needle', channel: ch, cx: cx, cy: cy, inner: 118, r: 204, width: 6, max: max, trail: 50 },
+        ];
+    }
+    /* a frosted card with a label, a value and a thin bar */
+    function tempCard(ch, label, x, y, w, max) {
+        return [
+            { type: 'card', x: x, y: y, w: w, h: 104 },
+            { type: 'label', text: label, x: x + 18, y: y + 32, align: 'left', spacing: 2 },
+            { type: 'number', channel: ch, x: x + w - 18, y: y + 74, style: 'mid', align: 'right', suffix: '{tempUnit}', suffixStyle: 'small' },
+            { type: 'bar', channel: ch, x: x + 18, y: y + 86, w: w - 36, h: 5, min: 40, max: max },
+        ];
+    }
+
     var BUILTIN = [
         {
-            id: 'classic',
-            name: 'Classic',
-            description: 'Two dials: speed on the left, revs on the right, the gear and temperatures between them.',
-            elements: [
-                { type: 'arc', channel: 'speed', cx: 250, cy: 245, r: 195, width: 14, max: 260, ticks: 14 },
-                { type: 'number', channel: 'speed', x: 250, y: 282, style: 'big' },
-                { type: 'label', text: '{speedUnit}', x: 250, y: 326, style: 'small' },
-                { type: 'arc', channel: 'rpm', cx: 890, cy: 245, r: 195, width: 14, max: 8000, ticks: 9 },
-                { type: 'number', channel: 'rpm', x: 890, y: 272, style: 'mid' },
-                { type: 'label', text: 'RPM', x: 890, y: 310, spacing: 3 },
-                { type: 'gear', x: 570, y: 250 },
-                { type: 'label', text: 'WATER', x: 480, y: 330, align: 'left', spacing: 2 },
-                { type: 'number', channel: 'coolant', x: 660, y: 330, style: 'small', align: 'right', suffix: '{tempUnit}', suffixStyle: 'label' },
-                { type: 'bar', channel: 'coolant', x: 480, y: 342, w: 180, h: 8, min: 40, max: 140 },
-                { type: 'label', text: 'OIL', x: 480, y: 392, align: 'left', spacing: 2 },
-                { type: 'number', channel: 'oil', x: 660, y: 392, style: 'small', align: 'right', suffix: '{tempUnit}', suffixStyle: 'label' },
-                { type: 'bar', channel: 'oil', x: 480, y: 404, w: 180, h: 8, min: 40, max: 160 },
-            ],
+            id: 'dual',
+            name: 'Dual',
+            description: 'Two dials with needles, speed on the left, revs and the gear on the right, temperatures on cards between them.',
+            colors: palette('#ff6a2b'),
+            elements: [].concat(
+                dial('speed', 235, 240, 260, 14, 1, 20, 1),
+                [
+                    { type: 'number', channel: 'speed', x: 235, y: 272, style: 'big' },
+                    { type: 'label', text: '{speedUnit}', x: 235, y: 308, style: 'small' },
+                ],
+                dial('rpm', 905, 240, 8000, 9, 4, 1000, 1000),
+                [
+                    { type: 'gear', x: 905, y: 282, color: 'text' },
+                    { type: 'label', text: 'x1000 RPM', x: 905, y: 326, spacing: 1 },
+                ],
+                tempCard('coolant', 'WATER', 470, 136, 200, 140),
+                tempCard('oil', 'OIL', 470, 256, 200, 160)
+            ),
         },
         {
-            id: 'digital',
-            name: 'Digital',
-            description: 'A big digital speed, a segmented rev bar with shift lights across the top, the gear on the right.',
-            colors: { accent: '#36c6ff' },
-            elements: [
-                { type: 'shift', x: 300, y: 36, w: 540, count: 12, size: 10 },
-                { type: 'bar', channel: 'rpm', x: 100, y: 78, w: 940, h: 18, min: 0, max: 8000, segments: 40 },
-                { type: 'label', text: 'RPM', x: 100, y: 128, align: 'left', spacing: 3 },
-                { type: 'number', channel: 'rpm', x: 1040, y: 130, style: 'small', align: 'right' },
-                { type: 'number', channel: 'speed', x: 570, y: 340, style: 'huge' },
-                { type: 'label', text: '{speedUnit}', x: 570, y: 386, style: 'small' },
-                { type: 'label', text: 'GEAR', x: 960, y: 180, spacing: 3 },
-                { type: 'gear', x: 960, y: 335 },
-                { type: 'label', text: 'WATER', x: 120, y: 210, align: 'left', spacing: 2 },
-                { type: 'number', channel: 'coolant', x: 120, y: 270, style: 'mid', align: 'left', suffix: '{tempUnit}' },
-                { type: 'label', text: 'OIL', x: 120, y: 320, align: 'left', spacing: 2 },
-                { type: 'number', channel: 'oil', x: 120, y: 380, style: 'mid', align: 'left', suffix: '{tempUnit}' },
-                { type: 'line', x0: 100, y0: 430, x1: 1040, y1: 430 },
-            ],
+            id: 'sport',
+            name: 'Sport',
+            description: 'One big rev dial with the gear and speed inside it, temperatures on cards either side.',
+            colors: palette('#4cc9ff'),
+            elements: [].concat(
+                [
+                    { type: 'card', x: 60, y: 160, w: 250, h: 150 },
+                    { type: 'label', text: 'WATER', x: 82, y: 198, align: 'left', spacing: 2 },
+                    { type: 'number', channel: 'coolant', x: 82, y: 262, style: 'mid', align: 'left', suffix: '{tempUnit}', suffixStyle: 'small' },
+                    { type: 'bar', channel: 'coolant', x: 82, y: 282, w: 206, h: 5, min: 40, max: 140 },
+                    { type: 'card', x: 830, y: 160, w: 250, h: 150 },
+                    { type: 'label', text: 'OIL', x: 852, y: 198, align: 'left', spacing: 2 },
+                    { type: 'number', channel: 'oil', x: 852, y: 262, style: 'mid', align: 'left', suffix: '{tempUnit}', suffixStyle: 'small' },
+                    { type: 'bar', channel: 'oil', x: 852, y: 282, w: 206, h: 5, min: 40, max: 160 },
+                ],
+                dial('rpm', 570, 240, 8000, 9, 4, 1000, 1000),
+                [
+                    { type: 'gear', x: 570, y: 250, color: 'text' },
+                    { type: 'number', channel: 'speed', x: 570, y: 316, style: 'mid' },
+                    { type: 'label', text: '{speedUnit}', x: 570, y: 344, style: 'small' },
+                ]
+            ),
         },
         {
-            id: 'track',
-            name: 'Track',
-            description: 'One big rev dial with the gear inside, shift lights over it, temperatures and revs at the sides.',
-            colors: { accent: '#ff7a1a' },
+            id: 'minimal',
+            name: 'Minimal',
+            description: 'A large digital speed in a thin ring, a small rev ring with the gear, temperatures on one card.',
+            colors: palette('#ffffff'),
             elements: [
-                { type: 'shift', x: 370, y: 24, w: 400, count: 10, size: 9 },
-                { type: 'arc', channel: 'rpm', cx: 570, cy: 280, r: 215, width: 24, start: -120, sweep: 240, max: 9000, ticks: 10 },
-                { type: 'gear', x: 570, y: 315 },
-                { type: 'number', channel: 'speed', x: 570, y: 402, style: 'mid', color: 'text' },
-                { type: 'label', text: '{speedUnit}', x: 570, y: 436 },
-                { type: 'label', text: 'WATER', x: 40, y: 380, align: 'left', spacing: 2 },
-                { type: 'number', channel: 'coolant', x: 260, y: 380, style: 'small', align: 'right', suffix: '{tempUnit}', suffixStyle: 'label' },
-                { type: 'bar', channel: 'coolant', x: 40, y: 394, w: 220, h: 10, min: 40, max: 140, segments: 10 },
-                { type: 'label', text: 'OIL', x: 40, y: 438, align: 'left', spacing: 2 },
-                { type: 'number', channel: 'oil', x: 260, y: 438, style: 'small', align: 'right', suffix: '{tempUnit}', suffixStyle: 'label' },
-                { type: 'bar', channel: 'oil', x: 40, y: 452, w: 220, h: 10, min: 40, max: 160, segments: 12 },
-                { type: 'label', text: 'RPM', x: 1100, y: 380, align: 'right', spacing: 3 },
-                { type: 'number', channel: 'rpm', x: 1100, y: 448, style: 'mid', align: 'right' },
+                { type: 'arc', channel: 'speed', cx: 570, cy: 240, r: 212, width: 8, max: 260, ticks: 0 },
+                { type: 'number', channel: 'speed', x: 570, y: 296, style: 'huge' },
+                { type: 'label', text: '{speedUnit}', x: 570, y: 344, style: 'small' },
+                { type: 'arc', channel: 'rpm', cx: 190, cy: 250, r: 124, width: 8, max: 8000, ticks: 0 },
+                { type: 'gear', x: 190, y: 290 },
+                { type: 'number', channel: 'rpm', x: 190, y: 336, style: 'small', color: 'dim' },
+                { type: 'card', x: 820, y: 140, w: 260, h: 200 },
+                { type: 'label', text: 'WATER', x: 842, y: 184, align: 'left', spacing: 2 },
+                { type: 'number', channel: 'coolant', x: 1058, y: 200, style: 'mid', align: 'right', suffix: '{tempUnit}', suffixStyle: 'small' },
+                { type: 'bar', channel: 'coolant', x: 842, y: 216, w: 216, h: 5, min: 40, max: 140 },
+                { type: 'label', text: 'OIL', x: 842, y: 278, align: 'left', spacing: 2 },
+                { type: 'number', channel: 'oil', x: 1058, y: 294, style: 'mid', align: 'right', suffix: '{tempUnit}', suffixStyle: 'small' },
+                { type: 'bar', channel: 'oil', x: 842, y: 310, w: 216, h: 5, min: 40, max: 160 },
             ],
         },
     ];

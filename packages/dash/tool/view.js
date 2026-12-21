@@ -18,6 +18,19 @@
     };
     var BLINK_MS = 120;
 
+    /* where a scale's numbers go: { v, text, x, y (baseline) } each, centred on their point of the dial */
+    function scalePoints(el) {
+        var FONT = node ? require('./font.js') : root.DASH_FONT;
+        var cap = -FONT[el.style].glyphs['0'][2];
+        var n = Math.floor((el.max - el.min) / el.step + 1e-6), pts = [];
+        for (var k = 0; k <= n; k++) {
+            var v = el.min + k * el.step;
+            var ang = (el.start + (v - el.min) / (el.max - el.min) * el.sweep) * Math.PI / 180;
+            pts.push({ v: v, text: String(Math.round(v / el.divide * 10) / 10), x: Math.round(el.cx + Math.sin(ang) * el.r), y: Math.round(el.cy - Math.cos(ang) * el.r + cap / 2) });
+        }
+        return pts;
+    }
+
     function hex3(h) { var n = parseInt(h.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; }
 
     function compose(layout, S, car, now) {
@@ -44,7 +57,12 @@
                 if (el.suffix) f.suffix = { style: el.suffixStyle, text: CH.tokens(el.suffix, S), gap: 4, dim: 0.75 };
             } else if (el.type === 'gear') f.text = CH.gearText(data, now);
             else if (el.type === 'label') f.text = CH.tokens(el.text, S);
-            else return;
+            else if (el.type === 'scale') {
+                scalePoints(el).forEach(function (pt, k) {
+                    fields.push({ id: 'e' + i + '_' + k, style: el.style, x: pt.x, y: pt.y, align: 'center', spacing: 0, text: pt.text });
+                });
+                return;
+            } else return;
             fields.push(f);
         });
         return {
@@ -53,7 +71,7 @@
         };
     }
 
-    var API = { compose: compose, ACCENTS: ACCENTS };
+    var API = { compose: compose, scalePoints: scalePoints, ACCENTS: ACCENTS };
     if (node) module.exports = API;
     else root.DASH_VIEW = API;
 })(this);

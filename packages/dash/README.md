@@ -3,14 +3,20 @@
 Layouts you can switch between, and make yourself, for the middle of the BMW iDrive 8 cluster, installed from
 **MGU Store**.
 
-| Classic | Digital | Track |
-|---|---|---|
-| ![Classic](design/classic.png) | ![Digital](design/digital.png) | ![Track](design/track.png) |
+![Dual](design/dual.png)
 
-- **Three built-in layouts**: Classic (two dials, speed and revs), Digital (a big digital speed, a segmented rev bar
-  and shift lights), Track (one big rev dial with the gear in it).
-- **Your own layouts**: a layout is a small JSON file of elements (dials, bars, shift lights, numbers, the gear,
-  labels, lines). Design it in `design/preview.html`, which draws it live as you type, with the same code the car
+| Sport | Minimal |
+|---|---|
+| ![Sport](design/sport.png) | ![Minimal](design/minimal.png) |
+
+The look is a modern phone-style cluster: black, round dial faces with fine ticks and numbers, slim needles with a
+glowing trail, frosted rounded cards, Inter type.
+
+- **Three built-in layouts**: Dual (two needle dials, speed and revs with the gear, temperatures on cards between
+  them), Sport (one big rev dial with the gear and speed inside, a card either side), Minimal (a large digital speed
+  in a thin ring, a small rev ring with the gear, one card of temperatures).
+- **Your own layouts**: a layout is a small JSON file of elements (dials, needles, dial numbers, cards, bars, shift
+  lights, numbers, the gear, labels, lines). Design it in `design/preview.html`, which draws it live as you type, with the same code the car
   runs. Then copy it to the car and it shows up in the app's Layout row.
 - Speed, revs, gear, water and oil temperature. A colour of your choice, km/h or mph, °C or °F, and a redline for
   the red zones and shift lights.
@@ -42,7 +48,7 @@ its driver assistance.** That's a limit of the renderer on iDrive 8, and it keep
 - **The service** (`ida-dash-cluster`) runs as root without BMW's SDK. Each layout becomes one fragment shader
   (`shader.js`), with every element's geometry written in as constants, and the same five uniforms for every layout
   (the four values, which are live, the redline and flash, the accent colour). So a layout with 40 elements costs
-  no more uniforms than one with 4. Numbers and labels go into one 8-bit texture with baked Barlow glyphs. When a
+  no more uniforms than one with 4. Numbers and labels go into one 8-bit texture with baked Inter glyphs. When a
   number changes, only its rectangle is uploaded again. Switching layouts builds the new shader and replaces the
   layer.
 - **The app** (`ida_dash`) reads the car's data and holds the settings. The list in the Apps menu: a status line
@@ -73,11 +79,14 @@ The service looks at that folder every 5 s. A file with a built-in layout's id r
   "name": "Mine",
   "colors": { "accent": "#30d158" },
   "elements": [
-    { "type": "shift", "x": 370, "y": 30, "w": 400, "count": 10 },
-    { "type": "arc", "channel": "rpm", "cx": 570, "cy": 270, "r": 200, "width": 20, "max": 8000, "ticks": 9 },
-    { "type": "gear", "x": 570, "y": 310 },
-    { "type": "number", "channel": "speed", "x": 570, "y": 400, "style": "mid", "color": "text" },
-    { "type": "label", "text": "{speedUnit}", "x": 570, "y": 436 }
+    { "type": "circle", "cx": 570, "cy": 240, "r": 228, "color": "#121316", "glow": true },
+    { "type": "arc", "channel": "rpm", "cx": 570, "cy": 240, "r": 204, "track": false, "fill": false,
+      "max": 8000, "ticks": 9, "minor": 4, "tickR": 204, "tickLen": 14 },
+    { "type": "scale", "channel": "rpm", "cx": 570, "cy": 240, "r": 168, "max": 8000, "step": 1000, "divide": 1000 },
+    { "type": "needle", "channel": "rpm", "cx": 570, "cy": 240, "inner": 118, "r": 204, "max": 8000 },
+    { "type": "gear", "x": 570, "y": 270, "color": "text" },
+    { "type": "card", "x": 860, "y": 180, "w": 220, "h": 104 },
+    { "type": "number", "channel": "speed", "x": 970, "y": 250, "style": "mid" }
   ]
 }
 ```
@@ -87,7 +96,11 @@ The stage is 1140 x 480 px, with its origin at the top left. Every field but `ty
 
 | Element | Draws | Fields |
 |---|---|---|
-| `arc` | a dial: track, fill to the value, ticks, a red zone from `warn` | `channel cx cy r width start sweep min max warn ticks color` (angles in degrees, 0 = up, clockwise) |
+| `arc` | a dial: track, fill to the value, major and `minor` ticks, a red zone from `warn`; `track`/`fill` false for ticks only | `channel cx cy r width start sweep min max warn ticks minor tickR tickLen track fill color` (angles in degrees, 0 = up, clockwise) |
+| `needle` | a needle from `inner` to `r`, with a glowing `trail` (degrees) behind it | `channel cx cy r inner width start sweep min max trail color` |
+| `scale` | the numbers round a dial, every `step`, shown divided by `divide`; red from `warn` | `channel cx cy r start sweep min max step divide warn style color` |
+| `card` | a frosted rounded panel, a little lighter at the top, with a fine border | `x y w h radius color opacity border` |
+| `circle` | a dial face (darker to its edge with `glow`) or a ring `ring` px wide | `cx cy r ring color opacity glow` |
 | `bar` | a horizontal bar, in `segments` if you like, with a warn tick | `channel x y w h min max warn segments color` |
 | `shift` | shift lights over the last `band` rpm before the redline; all flash past it | `x y w count size band` |
 | `number` | a channel's value as text, with an optional `suffix` | `channel x y style align color suffix suffixStyle` |
@@ -98,10 +111,12 @@ The stage is 1140 x 480 px, with its origin at the top left. Every field but `ty
 - **Channels:** `speed` (km/h), `rpm`, `coolant` and `oil` (°C). Dial and bar ranges are in these units, whatever
   the units setting shows. `warn` defaults to the redline setting for `rpm`, 115 °C for water and 135 °C for oil,
   and none for speed. A value past it turns the fill and its number red.
-- **Text styles:** `huge` (210 px), `big` (120), `gear` (150), `mid` (56), `small` (30), `label` (22). The four big ones
-  have digits only (and the gear letters for `gear`).
-- **Colours:** `accent` (the layout's, or the Colour setting), `text`, `dim`, `track`, `warn`, or `#rrggbb`. A layout
-  sets its palette in `colors`.
+- **Text styles** (Inter): `huge` (180 px), `big` (100), `gear` (110), `mid` (52), `dial` (26), `small` (26),
+  `label` (19). `huge`, `big`, `gear` and `dial` have digits only (and the gear letters for `gear`); digits are all
+  one width, so a changing number stays put.
+- **Colours:** `accent` (the layout's, or the Colour setting), `text`, `dim`, `track`, `warn`, `card`, or `#rrggbb`.
+  A layout sets its palette in `colors`.
+- Elements are drawn in their order (faces and cards first); text always goes on top.
 - At most 48 elements. Text `y` is the baseline.
 
 ## Settings (the Dash app)
@@ -148,7 +163,7 @@ tool/                         the service (a root tool kit, id ida-dash-cluster)
   shader.js                   a layout -> its GLSL ES 1.00 fragment shader
   channels.js                 the values: staleness, text, units, the demo drive
   view.js                     settings + car data -> uniforms and text
-  text.js, font.js            text into an 8-bit texture; the baked glyphs (scripts/bake_font.py dash)
+  text.js, font.js            text into an 8-bit texture; the baked Inter glyphs (scripts/bake_font.py dash)
   cluster-render.d/dash.conf  the "Dash" widget-menu entry
   preview.png                 the widget-menu picture
 app/                          the Dash app (source package, id ida_dash, built on the head unit)
@@ -166,7 +181,7 @@ design/preview.html           the layouts in a browser, with a live layout edito
 - `node scripts/test_all.js` (from the repository root): all tests.
 - `node packages/dash/app/tools/gen_package.js`: after changing the app's rows, manifest or version.
 - `python scripts/bake_font.py dash`: after changing the text styles (needs Pillow).
-- `design/preview.html?still&layout=track&t=270000`: one frame of the demo, for screenshots (`&bg=checker` shows
+- `design/preview.html?still&layout=sport&t=270000`: one frame of the demo, for screenshots (`&bg=checker` shows
   the transparency).
 
 ## Next steps
@@ -181,8 +196,8 @@ design/preview.html           the layouts in a browser, with a live layout edito
 Built on [cluster-render](https://github.com/robertnisipeanu/idrive-apps/tree/main/native/cluster-render) and
 [MGU Store](https://github.com/robertnisipeanu/mgu-store). Data fields and scalings as the MIT-licensed
 [BMW cluster themes](https://github.com/shezj/bmw-cluter-themes) kit reads them. The SOME/IP watcher and the text
-renderer are the Vitals package's. Font: [Barlow](https://github.com/jpt/barlow) (SIL OFL 1.1).
+renderer are the Vitals package's. Font: [Inter](https://github.com/rsms/inter) (SIL OFL 1.1, `shared/fonts/OFL-Inter.txt`).
 
-Not affiliated with BMW. No BMW artwork, fonts, logos or trademarks are used.
+Not affiliated with BMW or Apple. No BMW or Apple artwork, fonts, logos or trademarks are used.
 
 MIT licensed (the fonts keep their own licence).

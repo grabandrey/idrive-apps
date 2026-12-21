@@ -62,11 +62,29 @@ for (let i = 0; i < 80; i++) many.elements.push({ type: 'line' });
 assert.strictEqual(LY.validate(many).layout.elements.length, LY.MAX_ELEMENTS);
 /* even the biggest layout's shader fits */
 const big = { id: 'big', elements: [] };
-for (let i = 0; i < LY.MAX_ELEMENTS; i++) big.elements.push({ type: ['arc', 'bar', 'number', 'shift'][i % 4] });
+for (let i = 0; i < LY.MAX_ELEMENTS; i++) big.elements.push({ type: ['arc', 'bar', 'number', 'shift', 'needle', 'scale', 'card', 'circle'][i % 8] });
 assert.ok(shader.build(LY.validate(big).layout).length < 65536);
 
+/* the new elements: a scale's numbers, red past the redline; booleans checked */
+r = LY.validate({ id: 'el', elements: [
+    { type: 'scale', channel: 'rpm', max: 8000, step: 1000, divide: 1000 },
+    { type: 'scale', max: 100, step: 1 },
+    { type: 'card', border: 'yes', opacity: 2 },
+    { type: 'arc', track: false, fill: false, minor: 4 },
+] });
+assert.strictEqual(r.layout.elements.length, 3, 'a scale of over 40 numbers is dropped');
+assert.deepStrictEqual([r.layout.elements[1].border, r.layout.elements[1].opacity], [true, 0.78]);
+const pts = view.scalePoints(r.layout.elements[0]);
+assert.deepStrictEqual(pts.map((p) => p.text), ['0', '1', '2', '3', '4', '5', '6', '7', '8']);
+assert.ok(pts[4].x === 570 && pts[4].y < 240 - 150 + 20, 'the middle number is at the top of the dial');
+const elSrc = shader.build(r.layout);
+assert.ok(/8000\.0 >= u_misc\.x/.test(elSrc), 'numbers past the redline are red');
+assert.ok(/arc\(p - .*, 0\.0, 0\.0, u_ch\.y/.test(elSrc), 'an arc with no track and no fill');
+const sv = view.compose(r.layout, svc.normalize({}), {}, 0);
+assert.strictEqual(sv.fields.filter((x) => /^e0_/.test(x.id)).length, 9);
+
 /* ---- the view ---- */
-const classic = LY.validate(BUILTIN[0]).layout;
+const classic = LY.validate(BUILTIN[0]).layout;          // dual
 const S = svc.normalize({});
 const now = 1000000;
 const car = svc.cleanData({ speed: 100, rpm: 7400, coolant: 120, oil: 90, gear: 4, stage: 'D' }, now - 500);
@@ -76,7 +94,7 @@ assert.deepStrictEqual(v.uniforms.u_ok, [1, 1, 1, 1]);
 assert.strictEqual(v.uniforms.u_misc[0], 7000);
 assert.strictEqual(v.uniforms.u_acc.length, 3);
 const text = (vv) => vv.fields.map((f) => f.text + (f.suffix ? f.suffix.text : ''));
-assert.ok(text(v).indexOf('100') >= 0 && text(v).indexOf('7400') >= 0 && text(v).indexOf('4') >= 0 && text(v).indexOf('120°C') >= 0, text(v).join(' '));
+assert.ok(text(v).indexOf('100') >= 0 && text(v).indexOf('4') >= 0 && text(v).indexOf('120°C') >= 0, text(v).join(' '));
 assert.ok(text(v).indexOf('km/h') >= 0);
 assert.deepStrictEqual(v.live, { speed: true, rpm: true, temps: true, gear: true });
 v = view.compose(classic, Object.assign({}, S, { speedUnit: 'mph', tempUnit: 'F' }), car, now);
@@ -119,9 +137,9 @@ v = view.compose(classic, Object.assign({}, S, { demo: true }), null, 270000);
 assert.deepStrictEqual(v.uniforms.u_ok, [1, 1, 1, 1]);
 
 /* ---- the service's checks ---- */
-const bad = svc.normalize({ layout: 'nope', accent: 'pink', speedUnit: 'knots', tempUnit: 'K', redline: 99999, demo: 1, shiftY: 900, zoom: 5, target: '../x' }, { classic: {} });
+const bad = svc.normalize({ layout: 'nope', accent: 'pink', speedUnit: 'knots', tempUnit: 'K', redline: 99999, demo: 1, shiftY: 900, zoom: 5, target: '../x' }, { dual: {} });
 assert.deepStrictEqual([bad.layout, bad.accent, bad.speedUnit, bad.tempUnit, bad.redline, bad.demo, bad.shiftY, bad.zoom, bad.target],
-    ['classic', 'layout', 'kmh', 'C', 7000, false, 0, 100, 'dash']);
+    ['dual', 'layout', 'kmh', 'C', 7000, false, 0, 100, 'dash']);
 const cd = svc.cleanData({ speed: 1e6, rpm: 3000, coolant: 'hot', gear: 12, stage: 'X', evil: 1 }, 42);
 assert.deepStrictEqual(cd, { speed: null, speedAt: 0, rpm: 3000, rpmAt: 42, coolant: null, coolantAt: 0, gear: null, stage: null, gearAt: 42 });
 
@@ -129,6 +147,7 @@ assert.deepStrictEqual(cd, { speed: null, speedAt: 0, rpm: 3000, rpmAt: 42, cool
 fs.mkdirSync(path.join(tmp, 'layouts'));
 fs.writeFileSync(path.join(tmp, 'layouts/mine.json'), JSON.stringify({ id: 'mine', name: 'Mine', elements: [{ type: 'gear' }] }));
 fs.writeFileSync(path.join(tmp, 'layouts/classic.json'), JSON.stringify({ id: 'classic', name: 'My classic', elements: [{ type: 'arc' }] }));
+fs.writeFileSync(path.join(tmp, 'layouts/dual.json'), JSON.stringify({ id: 'dual', name: 'My dual', elements: [{ type: 'needle' }] }));
 fs.writeFileSync(path.join(tmp, 'layouts/broken.json'), '{ "id": ');
 fs.writeFileSync(path.join(tmp, 'layouts/empty.json'), JSON.stringify({ id: 'empty', elements: [] }));
 const logs = [];
@@ -136,9 +155,10 @@ const write = process.stdout.write;
 process.stdout.write = (s) => { logs.push(String(s)); return true; };
 let all;
 try { all = svc.loadLayouts(); } finally { process.stdout.write = write; }
-assert.deepStrictEqual(Object.keys(all).sort(), ['classic', 'digital', 'mine', 'track']);
+assert.deepStrictEqual(Object.keys(all).sort(), ['classic', 'dual', 'mine', 'minimal', 'sport']);
 assert.strictEqual(all.classic.layout.name, 'My classic');
 assert.strictEqual(all.mine.source, 'mine.json');
+assert.strictEqual(all.dual.layout.name, 'My dual', 'a file replaces the built-in layout of its id');
 assert.ok(logs.some((l) => /broken\.json unreadable/.test(l)) && logs.some((l) => /empty\.json skipped/.test(l)), logs.join(''));
 
 /* ---- decoding the car's values ---- */
@@ -158,17 +178,17 @@ assert.strictEqual(decode.selection({ statusGearSelectionDrive: 'INIT' }), null)
 /* ---- settings rows, through the service's own checks ---- */
 const reply = { layouts: BUILTIN.map((l) => ({ id: l.id, name: l.name })) };
 const row = (name) => m.ROWS.find((x) => x.name === name);
-const names = { classic: true, digital: true, track: true };
+const names = { dual: true, sport: true, minimal: true };
 let s = svc.normalize({}, names);
 function press(name) {
     const change = row(name).press(s, reply);
     s = change === 'reset' ? svc.normalize({}, names) : svc.normalize(Object.assign({}, s, change), names);
     return s;
 }
-assert.strictEqual(row('dsLayout').value(s, reply), 'Classic');
-assert.strictEqual(press('dsLayout').layout, 'digital');
-assert.strictEqual(press('dsLayout').layout, 'track');
-assert.strictEqual(press('dsLayout').layout, 'classic');
+assert.strictEqual(row('dsLayout').value(s, reply), 'Dual');
+assert.strictEqual(press('dsLayout').layout, 'sport');
+assert.strictEqual(press('dsLayout').layout, 'minimal');
+assert.strictEqual(press('dsLayout').layout, 'dual');
 assert.strictEqual(row('dsLayout').press(s, {}), null, 'no list yet: nothing to cycle');
 assert.strictEqual(press('dsAccent').accent, 'blue');
 assert.strictEqual(row('dsAccent').value(s), 'Blue');
@@ -183,7 +203,7 @@ for (let i = 0; i < 40; i++) press('dsZoomIn');
 assert.strictEqual(s.zoom, 130);
 assert.strictEqual(press('dsDemo').demo, true);
 press('dsReset');
-assert.deepStrictEqual([s.layout, s.accent, s.speedUnit, s.tempUnit, s.redline, s.demo, s.shiftY, s.zoom], ['classic', 'layout', 'kmh', 'C', 7000, false, 0, 100]);
+assert.deepStrictEqual([s.layout, s.accent, s.speedUnit, s.tempUnit, s.redline, s.demo, s.shiftY, s.zoom], ['dual', 'layout', 'kmh', 'C', 7000, false, 0, 100]);
 assert.ok(/not running/.test(m.statusText(null, false)));
 assert.ok(/Live: speed, rpm/.test(m.statusText({ settings: s, status: { renderer: 'connected', target: 'dash', speed: true, rpm: true } }, true)));
 /* every service setting a row changes is one the service lets the app edit */

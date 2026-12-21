@@ -49,34 +49,47 @@ APP_STYLES = {
     "mid": ("Barlow-Regular.ttf", 58, NUMS),
 }
 
-# Dash's cluster layouts (packages/dash/tool): the style names layouts use in "style"
+# Dash's cluster layouts (packages/dash/tool): the style names layouts use in "style". Inter (variable:
+# weight, optical size), digits tabular so a changing number doesn't shift about
 DIGITS = "0123456789 -\N{EN DASH}"
+INTER = "Inter-Variable.ttf"
 DASH_STYLES = {
-    # name: (file, px, characters)
-    "huge": ("Barlow-Light.ttf", 210, DIGITS),                 # a digital speed readout
-    "big": ("Barlow-Regular.ttf", 120, DIGITS),                # a dial's speed
-    "gear": ("Barlow-SemiBold.ttf", 150, "PRNDSM123456789 -\N{EN DASH}"),
-    "mid": ("Barlow-Medium.ttf", 56, DIGITS + ".,%\N{DEGREE SIGN}CF"),
-    "small": ("Barlow-Regular.ttf", 30, CHARS),               # units, small readouts
-    "label": ("Barlow-Medium.ttf", 22, CHARS),                # WATER, OIL, RPM (spaced capitals)
+    # name: (file, px, characters, (optical size, weight), tabular digits)
+    "huge": (INTER, 180, DIGITS, (32, 300), True),               # a digital speed readout
+    "big": (INTER, 100, DIGITS, (32, 500), True),                # a dial's speed
+    "gear": (INTER, 110, "PRNDSM123456789 -\N{EN DASH}", (32, 600), False),
+    "mid": (INTER, 52, DIGITS + ".,%\N{DEGREE SIGN}CFPRNDSM", (28, 500), True),
+    "dial": (INTER, 26, DIGITS + ".", (20, 500), False),              # the numbers round a dial
+    "small": (INTER, 26, CHARS, (18, 400), False),               # units, small readouts
+    "label": (INTER, 19, CHARS, (14, 600), False),               # WATER, OIL, RPM (spaced capitals)
 }
 
 # the Light Logger app's screen (packages/lightlog/app/src/ui.js): text only, no big numbers
 LIGHTLOG_STYLES = {name: APP_STYLES[name] for name in ("title", "head", "body", "strong", "small")}
 
 
-def bake(file, px, chars=CHARS):
+def bake(file, px, chars=CHARS, axes=None, tabular=False):
     font = ImageFont.truetype(os.path.join(FONTS, file), px)
+    if axes:
+        font.set_variation_by_axes(list(axes))
     ascent, descent = font.getmetrics()
+    figure = max(font.getlength(d) for d in "0123456789") if tabular else 0
     glyphs = {}
     for ch in chars:
         adv = font.getlength(ch)
         l, t, r, b = font.getbbox(ch, anchor="ls")
+        if tabular and ch in "0123456789":
+            # one width for every digit, each centred in it
+            shift = round((figure - adv) / 2)
+            l, r, adv = l + shift, r + shift, figure
+            draw_shift = shift
+        else:
+            draw_shift = 0
         w, h = max(0, r - l), max(0, b - t)
         data = ""
         if w and h:
             img = Image.new("L", (w, h), 0)
-            ImageDraw.Draw(img).text((-l, -t), ch, font=font, fill=255, anchor="ls")
+            ImageDraw.Draw(img).text((-l + draw_shift, -t), ch, font=font, fill=255, anchor="ls")
             data = base64.b64encode(img.tobytes()).decode("ascii")
         glyphs[ch] = [round(adv, 2), l, t, w, h, data]
     return {"px": px, "ascent": ascent, "descent": descent, "glyphs": glyphs}

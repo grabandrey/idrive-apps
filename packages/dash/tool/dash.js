@@ -34,7 +34,7 @@ const shader = require('./shader.js');
 const FONT = require('./font.js');
 const { TextCanvas } = require('./text.js');
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const CLIENT = process.env.CLUSTER_RENDER_CLIENT || '/var/opt/cluster-render/current/cluster_render_client.js';
 const DATA_DIR = process.env.DASH_DATA || '/var/opt/ida-dash-cluster';
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
@@ -48,7 +48,7 @@ const SCAN_MS = 5000;           // the layouts folder
 /* the stage's place in the 2240x896 widget canvas: cluster-render's README has a big picture fit best at
  * 1140x480 at 550,220 (layout 4). shiftY moves it (px, positive = lower); zoom (%) scales it about its top centre */
 const DEFAULTS = {
-    layout: 'classic',
+    layout: 'dual',
     accent: 'layout',          // the layout's own, or view.js ACCENTS
     speedUnit: 'kmh',          // kmh, mph
     tempUnit: 'C',             // C, F

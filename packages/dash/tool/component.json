@@ -1,9 +1,9 @@
 {
   "id": "ida-dash-cluster",
   "kind": "tool",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "title": "Dash Cluster",
-  "description": "Your own layouts for the middle of the iDrive 8 cluster: dials, bars, shift lights, the gear, speed, revs and temperatures, drawn from layout files you can make yourself. Pick 'Dash' in the cluster's widget menu; the Dash app feeds it the car's data and picks the layout. EXPERIMENTAL, untested on a car.",
+  "description": "Your own layouts for the middle of the iDrive 8 cluster: round dials with needles and numbers, frosted cards, the gear, speed, revs and temperatures, drawn from layout files you can make yourself. Pick 'Dash' in the cluster's widget menu; the Dash app feeds it the car's data and picks the layout. EXPERIMENTAL, untested on a car.",
   "optional": true,
   "uninstallable": true,
   "mguHmi": ["ID8"],

@@ -49,7 +49,7 @@
 const q = new URLSearchParams(location.search);
 const still = q.has('still');
 const LY = DASH_LAYOUTS, W = LY.W, H = LY.H;
-const S = { layout: q.get('layout') || 'classic', accent: q.get('accent') || 'layout', speedUnit: 'kmh', tempUnit: 'C', redline: Number(q.get('redline')) || 7000, demo: true };
+const S = { layout: q.get('layout') || 'dual', accent: q.get('accent') || 'layout', speedUnit: 'kmh', tempUnit: 'C', redline: Number(q.get('redline')) || 7000, demo: true };
 const cv = document.getElementById('c');
 if (q.get('bg') === 'checker') cv.classList.add('checker');
 if (still) { document.body.className = 'still'; document.getElementById('ui').remove(); }
