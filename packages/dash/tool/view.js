@@ -17,6 +17,7 @@
         blue: '#2f8cff', cyan: '#36c6ff', red: '#ff3b30', orange: '#ff7a1a', green: '#30d158', white: '#f4f5f7',
     };
     var BLINK_MS = 120;
+    var STAGE_W = 1140, STAGE_H = 480;        // layouts.js W, H
 
     /* where a scale's numbers go: { v, text, x, y (baseline) } each, centred on their point of the dial */
     function scalePoints(el) {
@@ -43,6 +44,7 @@
         });
         var accent = ACCENTS[S.accent] || layout.colors.accent;
         var uniforms = {
+            u_size: [STAGE_W, STAGE_H],      // the shader works in stage pixels: v_uv * u_size
             u_ch: vals,
             u_ok: oks,
             u_misc: [S.redline, Math.floor(now / BLINK_MS) % 2, 0, 0],

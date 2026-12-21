@@ -31,16 +31,17 @@ const STRINGS = { SID_DS_TITLE: 'Dash' };
 /* the one screen: title, status line, a button per setting (settings_model.js ROWS, same names and order) */
 const BUTTONS = [
     [21, 'dsLayout', 'Layout'],
-    [22, 'dsAccent', 'Colour'],
-    [23, 'dsSpeedUnit', 'Speed unit'],
-    [24, 'dsTempUnit', 'Temperature unit'],
-    [25, 'dsRedline', 'Redline (shift lights)'],
-    [26, 'dsUp', 'Move up'],
-    [27, 'dsDown', 'Move down'],
-    [28, 'dsZoomIn', 'Bigger'],
-    [29, 'dsZoomOut', 'Smaller'],
-    [30, 'dsDemo', 'Demo drive'],
-    [31, 'dsReset', 'Reset to defaults'],
+    [22, 'dsCanvas', 'Drawing area'],
+    [23, 'dsAccent', 'Colour'],
+    [24, 'dsSpeedUnit', 'Speed unit'],
+    [25, 'dsTempUnit', 'Temperature unit'],
+    [26, 'dsRedline', 'Redline (shift lights)'],
+    [27, 'dsUp', 'Move up'],
+    [28, 'dsDown', 'Move down'],
+    [29, 'dsZoomIn', 'Bigger'],
+    [30, 'dsZoomOut', 'Smaller'],
+    [31, 'dsDemo', 'Demo drive'],
+    [32, 'dsReset', 'Reset to defaults'],
 ];
 
 function write(rel, data) {

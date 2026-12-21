@@ -12,6 +12,12 @@
   canvas{display:block;width:min(1140px,100%);height:auto;aspect-ratio:1140/480;background:#000}
   canvas.checker{background:repeating-conic-gradient(#202024 0% 25%,#121214 0% 50%) 0 0/24px 24px}
   .still canvas{width:1140px}
+  /* the cluster view: the widget's 2240x896 canvas, the stage placed in it, and the part the cluster shows */
+  #cluster{position:relative;width:min(1140px,100%);aspect-ratio:2240/896;background:#000;overflow:hidden;outline:1px solid var(--line)}
+  #cluster canvas{position:absolute;height:auto;aspect-ratio:auto}
+  #shown{position:absolute;left:17.857%;top:15.96%;width:58.93%;height:69.42%;outline:2px dashed #ff9f0a;
+    box-shadow:0 0 0 2000px rgba(0,0,0,.62);pointer-events:none}
+  #shown span{position:absolute;left:6px;top:4px;color:#ff9f0a;font:12px ui-monospace,monospace}
   .row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
   button{background:#141418;color:var(--text);border:1px solid var(--line);padding:8px 14px;cursor:pointer;font-weight:600}
   button.on{background:#1c69d4;border-color:#1c69d4}
@@ -23,17 +29,21 @@
 </style>
 </head>
 <body>
-<canvas id="c" width="1140" height="480"></canvas>
+<div id="stagebox"><canvas id="c" width="1140" height="480"></canvas></div>
 <div id="ui">
   <div class="row" id="layouts"></div>
   <div class="row" id="accents"></div>
   <div class="row">
+    <button data-v="stage" class="on">STAGE</button><button data-v="middle">CLUSTER: MIDDLE</button><button data-v="fill">CLUSTER: FILL THE MIDDLE</button><button data-v="whole">CLUSTER: WHOLE CANVAS</button>
     <button id="units">KM/H · °C</button><button id="demo" class="on">DEMO</button><button id="bgk">BLACK / CHECKER</button>
   </div>
   <p>Draws with the car's own code: <code>packages/dash/tool</code> layouts.js, channels.js, view.js, text.js, font.js and
     shader.js (WebGL 1 / GLSL ES 1.00), on the same 1140 × 480 stage. Edit the layout below: it is checked and drawn as you
     type. Save it as <code>/var/opt/ida-dash-cluster/layouts/&lt;id&gt;.json</code> on the car and it shows up in the app's
     Layout row.</p>
+  <p>The cluster views show the 2240 × 896 widget canvas, with the stage where the Drawing area setting puts it, and
+    (dashed) about what the cluster shows in its normal view (x 400-1720, y 143-765, cluster-render's README). Outside it,
+    BMW's gauge panels and bottom bar are drawn over the widget; that dimming is only sketched here.</p>
   <textarea id="src" spellcheck="false"></textarea>
   <div id="err"></div>
 </div>
@@ -119,6 +129,21 @@ if (!still) {
   const db = document.getElementById('demo');
   db.onclick = () => { S.demo = !S.demo; db.classList.toggle('on', S.demo); };
   document.getElementById('bgk').onclick = () => cv.classList.toggle('checker');
+  /* the stage alone, or placed in the cluster's canvas as dash.js places it (middle: 1140x480 at 550,220; whole: scaled
+   * x896/480 about its top centre, so x 56..2184, y 0..896; fill: as big as the shown part and centred in it, x 400..1720, y 176..732) */
+  const box = document.getElementById('stagebox');
+  document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
+    document.querySelectorAll('[data-v]').forEach(x => x.classList.toggle('on', x === b));
+    const v = b.dataset.v;
+    box.id = v === 'stage' ? 'stagebox' : 'cluster';
+    let shown = document.getElementById('shown');
+    if (v === 'stage') { cv.removeAttribute('style'); if (shown) shown.remove(); return; }
+    const fill = Math.min(1320 / 1140, 622 / 480);
+    const k = v === 'whole' ? 896 / 480 : v === 'fill' ? fill : 1;
+    const w = 1140 * k, x = (v === 'fill' ? 1060 : 1120) - w / 2, y = v === 'whole' ? 0 : v === 'fill' ? Math.round(143 + (622 - 480 * fill) / 2) : 220;
+    Object.assign(cv.style, { left: (x / 2240 * 100) + '%', top: (y / 896 * 100) + '%', width: (w / 2240 * 100) + '%' });
+    if (!shown) { shown = document.createElement('div'); shown.id = 'shown'; shown.innerHTML = '<span>shown by the cluster (about)</span>'; box.appendChild(shown); }
+  });
   let t = null;
   document.getElementById('src').oninput = (e) => {
     clearTimeout(t);

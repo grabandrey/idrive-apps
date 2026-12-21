@@ -12,6 +12,7 @@ const NAMES = {
     layout: "Layout's own", blue: 'Blue', cyan: 'Cyan', red: 'Red', orange: 'Orange', green: 'Green', white: 'White',
     kmh: 'km/h', mph: 'mph', C: '°C', F: '°F',
 };
+const CANVASES = { middle: 'Middle', fill: 'Fill the middle', whole: 'Whole cluster (experimental)' };
 const REDLINES = [5000, 5500, 6000, 6500, 7000, 7500, 8000, 8500, 9000];
 const SHIFT = { min: -150, max: 200, step: 10 };   // px, positive = lower (the service's range)
 const ZOOM = { min: 60, max: 130, step: 5 };       // %
@@ -26,6 +27,11 @@ const ROWS = [
         name: 'dsLayout', label: 'Layout',
         value: (s, reply) => { const l = layoutsOf(reply).find((x) => x.id === s.layout); return l ? l.name : s.layout; },
         press: (s, reply) => { const ids = layoutsOf(reply).map((x) => x.id); return ids.length ? { layout: next(ids, s.layout) } : null; },
+    },
+    {
+        name: 'dsCanvas', label: 'Drawing area',
+        value: (s) => CANVASES[s.canvas] || 'Middle',
+        press: (s) => ({ canvas: next(Object.keys(CANVASES), s.canvas) }),
     },
     { name: 'dsAccent', label: 'Colour', value: (s) => NAMES[s.accent], press: (s) => ({ accent: next(ACCENTS, s.accent) }) },
     { name: 'dsSpeedUnit', label: 'Speed unit', value: (s) => NAMES[s.speedUnit], press: (s) => ({ speedUnit: s.speedUnit === 'mph' ? 'kmh' : 'mph' }) },
@@ -53,4 +59,4 @@ function statusText(reply, connected) {
     return parts.join('  |  ');
 }
 
-module.exports = { ROWS, ACCENTS, REDLINES, SHIFT, ZOOM, NAMES, next, statusText };
+module.exports = { ROWS, CANVASES, ACCENTS, REDLINES, SHIFT, ZOOM, NAMES, next, statusText };

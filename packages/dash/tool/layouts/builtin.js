@@ -99,6 +99,22 @@
             ],
         },
     ];
+    /* Canvas test: a grid over the whole stage, labelled in stage pixels, to read off on the car which part of it
+     * shows and where BMW's gauge panels cover it (most useful with the Drawing area set to Whole cluster) */
+    var grid = { id: 'grid', name: 'Canvas test', description: 'A labelled grid over the whole stage, to see what the cluster shows.', colors: palette('#ff9f0a'), elements: [] };
+    var x, y;
+    for (x = 0; x <= 1100; x += 100) grid.elements.push({ type: 'line', x0: x + 1, y0: 0, x1: x + 1, y1: 480, width: x % 200 ? 1 : 2, color: x % 200 ? 'track' : 'dim' });
+    grid.elements.push({ type: 'line', x0: 1138, y0: 0, x1: 1138, y1: 480, width: 3, color: 'accent' });
+    grid.elements.push({ type: 'line', x0: 1, y0: 0, x1: 1, y1: 480, width: 3, color: 'accent' });
+    for (y = 80; y <= 400; y += 80) grid.elements.push({ type: 'line', x0: 0, y0: y, x1: 1140, y1: y, width: 1, color: 'track' });
+    grid.elements.push({ type: 'line', x0: 0, y0: 1.5, x1: 1140, y1: 1.5, width: 3, color: 'accent' });
+    grid.elements.push({ type: 'line', x0: 0, y0: 478.5, x1: 1140, y1: 478.5, width: 3, color: 'accent' });
+    for (x = 200; x <= 1000; x += 200) grid.elements.push({ type: 'label', text: 'x ' + x, x: x + 6, y: 26, align: 'left', style: 'small', color: 'text' });
+    for (y = 80; y <= 400; y += 80) grid.elements.push({ type: 'label', text: 'y ' + y, x: 8, y: y - 6, align: 'left', style: 'small', color: 'text' });
+    grid.elements.push({ type: 'label', text: 'CANVAS TEST', x: 570, y: 236, spacing: 3, color: 'accent' });
+    grid.elements.push({ type: 'gear', x: 570, y: 360, color: 'text' });
+    BUILTIN.push(grid);
+
     if (typeof module !== 'undefined' && module.exports) module.exports = BUILTIN;
     else root.DASH_BUILTIN = BUILTIN;
 })(this);

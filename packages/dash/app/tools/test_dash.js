@@ -90,6 +90,7 @@ const now = 1000000;
 const car = svc.cleanData({ speed: 100, rpm: 7400, coolant: 120, oil: 90, gear: 4, stage: 'D' }, now - 500);
 let v = view.compose(classic, S, car, now);
 assert.deepStrictEqual(v.uniforms.u_ch, [100, 7400, 120, 90]);
+assert.deepStrictEqual(v.uniforms.u_size, [LY.W, LY.H], 'the shader needs the stage size: without it nothing is drawn');
 assert.deepStrictEqual(v.uniforms.u_ok, [1, 1, 1, 1]);
 assert.strictEqual(v.uniforms.u_misc[0], 7000);
 assert.strictEqual(v.uniforms.u_acc.length, 3);
@@ -143,6 +144,13 @@ assert.deepStrictEqual([bad.layout, bad.accent, bad.speedUnit, bad.tempUnit, bad
 const cd = svc.cleanData({ speed: 1e6, rpm: 3000, coolant: 'hot', gear: 12, stage: 'X', evil: 1 }, 42);
 assert.deepStrictEqual(cd, { speed: null, speedAt: 0, rpm: 3000, rpmAt: 42, coolant: null, coolantAt: 0, gear: null, stage: null, gearAt: 42 });
 
+/* ---- the drawing area ---- */
+assert.strictEqual(svc.normalize({}).canvas, 'middle');
+assert.strictEqual(svc.normalize({ canvas: 'fill' }).canvas, 'fill');
+assert.strictEqual(svc.normalize({ canvas: 'everything' }).canvas, 'middle');
+assert.ok(Math.abs(LY.H * svc.WHOLE_SCALE - 896) < 0.5, 'whole: as tall as the widget canvas');
+assert.ok(LY.W * svc.FILL_SCALE <= 1320 + 0.5 && LY.H * svc.FILL_SCALE <= 622 + 0.5, 'fill: inside the part the cluster shows');
+
 /* ---- your own layouts: a file replaces a built-in one, a bad file is skipped ---- */
 fs.mkdirSync(path.join(tmp, 'layouts'));
 fs.writeFileSync(path.join(tmp, 'layouts/mine.json'), JSON.stringify({ id: 'mine', name: 'Mine', elements: [{ type: 'gear' }] }));
@@ -155,7 +163,7 @@ const write = process.stdout.write;
 process.stdout.write = (s) => { logs.push(String(s)); return true; };
 let all;
 try { all = svc.loadLayouts(); } finally { process.stdout.write = write; }
-assert.deepStrictEqual(Object.keys(all).sort(), ['classic', 'dual', 'mine', 'minimal', 'sport']);
+assert.deepStrictEqual(Object.keys(all).sort(), ['classic', 'dual', 'grid', 'mine', 'minimal', 'sport']);
 assert.strictEqual(all.classic.layout.name, 'My classic');
 assert.strictEqual(all.mine.source, 'mine.json');
 assert.strictEqual(all.dual.layout.name, 'My dual', 'a file replaces the built-in layout of its id');
@@ -188,8 +196,13 @@ function press(name) {
 assert.strictEqual(row('dsLayout').value(s, reply), 'Dual');
 assert.strictEqual(press('dsLayout').layout, 'sport');
 assert.strictEqual(press('dsLayout').layout, 'minimal');
-assert.strictEqual(press('dsLayout').layout, 'dual');
+assert.strictEqual(press('dsLayout').layout, 'dual');      // grid is not in this reply's list
 assert.strictEqual(row('dsLayout').press(s, {}), null, 'no list yet: nothing to cycle');
+assert.strictEqual(row('dsCanvas').value(s), 'Middle');
+assert.strictEqual(press('dsCanvas').canvas, 'fill');
+assert.strictEqual(press('dsCanvas').canvas, 'whole');
+assert.strictEqual(row('dsCanvas').value(s), 'Whole cluster (experimental)');
+assert.strictEqual(press('dsCanvas').canvas, 'middle');
 assert.strictEqual(press('dsAccent').accent, 'blue');
 assert.strictEqual(row('dsAccent').value(s), 'Blue');
 assert.strictEqual(press('dsSpeedUnit').speedUnit, 'mph');
@@ -203,6 +216,7 @@ for (let i = 0; i < 40; i++) press('dsZoomIn');
 assert.strictEqual(s.zoom, 130);
 assert.strictEqual(press('dsDemo').demo, true);
 press('dsReset');
+assert.strictEqual(s.canvas, 'middle');
 assert.deepStrictEqual([s.layout, s.accent, s.speedUnit, s.tempUnit, s.redline, s.demo, s.shiftY, s.zoom], ['dual', 'layout', 'kmh', 'C', 7000, false, 0, 100]);
 assert.ok(/not running/.test(m.statusText(null, false)));
 assert.ok(/Live: speed, rpm/.test(m.statusText({ settings: s, status: { renderer: 'connected', target: 'dash', speed: true, rpm: true } }, true)));

@@ -34,7 +34,7 @@ const shader = require('./shader.js');
 const FONT = require('./font.js');
 const { TextCanvas } = require('./text.js');
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const CLIENT = process.env.CLUSTER_RENDER_CLIENT || '/var/opt/cluster-render/current/cluster_render_client.js';
 const DATA_DIR = process.env.DASH_DATA || '/var/opt/ida-dash-cluster';
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
@@ -54,18 +54,29 @@ const DEFAULTS = {
     tempUnit: 'C',             // C, F
     redline: 7000,             // rpm: the red zone of rpm dials and bars, and the shift lights
     demo: false,
+    canvas: 'middle',          // middle: the stage at 1140x480 where the cluster shows it best; fill: scaled up to the
+                               // whole part the cluster shows (about 1320x622 at 400,143); whole: scaled up over the
+                               // whole 2240x896 widget canvas (EXPERIMENTAL: BMW's gauge panels stay on top)
     shiftY: 0,
     zoom: 100,
     x: 550, y: 220,
     target: 'dash',
     fallbackTarget: 'widget',
 };
-const EDITABLE = ['layout', 'accent', 'speedUnit', 'tempUnit', 'redline', 'demo', 'shiftY', 'zoom'];
+const EDITABLE = ['layout', 'accent', 'speedUnit', 'tempUnit', 'redline', 'demo', 'canvas', 'shiftY', 'zoom'];
 const CHOICES = {
     accent: Object.keys(view.ACCENTS),
     speedUnit: ['kmh', 'mph'],
     tempUnit: ['C', 'F'],
+    canvas: ['middle', 'fill', 'whole'],
 };
+/* the whole canvas: the stage scaled until it is as tall as the widget's canvas, centred (x 56..2184, y 0..896) */
+const CANVAS_W = 2240, CANVAS_H = 896;
+const WHOLE_SCALE = Math.min(CANVAS_W / 1140, CANVAS_H / 480);
+/* fill: as big as the part the cluster shows in its normal view (cluster-render README: about x 400-1720, y 143-765),
+ * centred in it (so x 400..1720, y 176..732) */
+const SHOWN = { x: 400, y: 143, w: 1320, h: 622 };
+const FILL_SCALE = Math.min(SHOWN.w / 1140, SHOWN.h / 480);
 const RANGES = { redline: [3000, 10000], shiftY: [-150, 200], zoom: [60, 130] };
 
 function log(msg) { process.stdout.write(new Date().toISOString() + ' dash: ' + msg + '\n'); }
@@ -200,7 +211,14 @@ function main() {
     let lastFrame = 0, frameTimer = null;
 
     const current = () => layouts[S.layout].layout;
-    const place = () => ({ x: S.x, y: S.y + S.shiftY, sx: S.zoom / 100, sy: S.zoom / 100, px: LY.W / 2, py: 0 });
+    /* the layer's rect and its scale about its top centre (px, py: the pivot from the rect's top-left) */
+    const place = () => {
+        const c = S.canvas;
+        const k = (c === 'whole' ? WHOLE_SCALE : c === 'fill' ? FILL_SCALE : 1) * S.zoom / 100;
+        const y = c === 'whole' ? 0 : c === 'fill' ? Math.round(SHOWN.y + (SHOWN.h - LY.H * FILL_SCALE) / 2) : S.y;
+        const cx = c === 'fill' ? SHOWN.x + SHOWN.w / 2 : CANVAS_W / 2;
+        return { x: c === 'middle' ? S.x : cx - LY.W / 2, y: y + S.shiftY, sx: k, sy: k, px: LY.W / 2, py: 0 };
+    };
 
     function build() {
         const lay = current();
@@ -213,7 +231,7 @@ function main() {
         if (!layer || !tex) { log('layer or texture rejected by the client'); status.layer = 'rejected'; return; }
         cr.bind(layer, 'u_tex', tex);
         lastUni = {};
-        log('layout ' + lay.id + ' on layer ' + layer + ', target ' + target);
+        log('layout ' + lay.id + ' on layer ' + layer + ', target ' + target + ', canvas ' + S.canvas + ' ' + JSON.stringify(place()));
         render(true);
     }
     function teardown() {
@@ -261,8 +279,8 @@ function main() {
         S = next;
         log('settings ' + why + ': ' + EDITABLE.map((k) => k + '=' + S[k]).join(' '));
         if (S.layout !== prev.layout) { rebuild(); return; }
-        const moved = next.x !== prev.x || next.y + next.shiftY !== prev.y + prev.shiftY || next.zoom !== prev.zoom;
-        if (moved && layer) cr.set(layer, place());
+        const moved = next.x !== prev.x || next.y + next.shiftY !== prev.y + prev.shiftY || next.zoom !== prev.zoom || next.canvas !== prev.canvas;
+        if (moved && layer) { cr.set(layer, place()); log('placed ' + JSON.stringify(place())); }
         render(false);
     }
 
@@ -342,4 +360,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { main, normalize, cleanData, loadLayouts, DEFAULTS, EDITABLE, CHOICES, RANGES };
+module.exports = { main, normalize, cleanData, loadLayouts, DEFAULTS, EDITABLE, CHOICES, RANGES, WHOLE_SCALE, FILL_SCALE };

@@ -12,7 +12,7 @@ Layouts you can switch between, and make yourself, for the middle of the BMW iDr
 The look is a modern phone-style cluster: black, round dial faces with fine ticks and numbers, slim needles with a
 glowing trail, frosted rounded cards, Inter type.
 
-- **Three built-in layouts**: Dual (two needle dials, speed and revs with the gear, temperatures on cards between
+- **Three built-in layouts**, and a **Canvas test** grid: Dual (two needle dials, speed and revs with the gear, temperatures on cards between
   them), Sport (one big rev dial with the gear and speed inside, a card either side), Minimal (a large digital speed
   in a thin ring, a small rev ring with the gear, one card of temperatures).
 - **Your own layouts**: a layout is a small JSON file of elements (dials, needles, dial numbers, cards, bars, shift
@@ -35,6 +35,26 @@ On iDrive 8, cluster-render can't replace the whole cluster: there is no full-sc
 y 143-765), between BMW's own gauge panels. Dash's stage is the 1140 x 480 that cluster-render's README says fits
 best there (at 550,220). **BMW keeps drawing its speedometer and rev counter at the sides, its warning lights and
 its driver assistance.** That's a limit of the renderer on iDrive 8, and it keeps the warnings yours.
+
+## Drawing area
+
+| Setting | Where the 1140 x 480 stage goes on the 2240 x 896 widget canvas |
+|---|---|
+| **Middle** (default) | at its own size at 550,220, where cluster-render says a big picture fits best |
+| **Fill the middle** | scaled ×1.16 to the part the cluster shows in its normal view (about x 400-1720, y 143-765) |
+| **Whole cluster** (experimental) | scaled ×1.87 over the whole canvas (x 56-2184, y 0-896) |
+
+**Whole cluster doesn't hide BMW's gauges.** On iDrive 8 the cluster draws its gauge panels and bottom bar on top
+of every widget, so whatever Dash draws under them is dimmed or covered. The mode is there to find out, on your car,
+exactly what shows. Pick the **Canvas test** layout with it: a grid labelled in stage pixels with an orange border
+at the stage's edges. Note which numbers you can see in each cluster view, and the layouts can be fitted to them.
+
+| Fill the middle | Whole cluster (experimental) |
+|---|---|
+| ![Fill the middle](design/cluster_fill.png) | ![Whole cluster](design/cluster_whole.png) |
+
+The dashed box is about what the cluster shows (cluster-render's README); the preview's **Cluster** buttons draw
+these views.
 
 ## How it fits together
 
@@ -124,6 +144,7 @@ The stage is 1140 x 480 px, with its origin at the top left. Every field but `ty
 | Row | A press… |
 |---|---|
 | Layout | the next layout: the built-in ones, then yours |
+| Drawing area | Middle → Fill the middle → Whole cluster (experimental); see below |
 | Colour | Layout's own → Blue → Cyan → Red → Orange → Green → White |
 | Speed unit | km/h ↔ mph |
 | Temperature unit | °C ↔ °F |

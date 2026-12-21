@@ -89,6 +89,48 @@
         },
         "22": {
           "type": "button",
+          "name": "dsCanvas",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 3,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "PrimaryText": {
+                "value": "Drawing area",
+                "type": "Text"
+              },
+              "FrequencyText": {
+                "value": "",
+                "type": "Text"
+              },
+              "FrequencyVisible": {
+                "value": false,
+                "type": "Bool"
+              },
+              "IconVisible": {
+                "value": false,
+                "type": "Bool"
+              },
+              "ProgressVisible": {
+                "value": false,
+                "type": "Bool"
+              },
+              "IsPlaying": {
+                "value": false,
+                "type": "Bool"
+              }
+            }
+          ]
+        },
+        "23": {
+          "type": "button",
           "name": "dsAccent",
           "properties": {
             "Visible": {
@@ -129,7 +171,7 @@
             }
           ]
         },
-        "23": {
+        "24": {
           "type": "button",
           "name": "dsSpeedUnit",
           "properties": {
@@ -171,7 +213,7 @@
             }
           ]
         },
-        "24": {
+        "25": {
           "type": "button",
           "name": "dsTempUnit",
           "properties": {
@@ -213,7 +255,7 @@
             }
           ]
         },
-        "25": {
+        "26": {
           "type": "button",
           "name": "dsRedline",
           "properties": {
@@ -255,7 +297,7 @@
             }
           ]
         },
-        "26": {
+        "27": {
           "type": "button",
           "name": "dsUp",
           "properties": {
@@ -297,7 +339,7 @@
             }
           ]
         },
-        "27": {
+        "28": {
           "type": "button",
           "name": "dsDown",
           "properties": {
@@ -339,7 +381,7 @@
             }
           ]
         },
-        "28": {
+        "29": {
           "type": "button",
           "name": "dsZoomIn",
           "properties": {
@@ -381,7 +423,7 @@
             }
           ]
         },
-        "29": {
+        "30": {
           "type": "button",
           "name": "dsZoomOut",
           "properties": {
@@ -423,7 +465,7 @@
             }
           ]
         },
-        "30": {
+        "31": {
           "type": "button",
           "name": "dsDemo",
           "properties": {
@@ -465,7 +507,7 @@
             }
           ]
         },
-        "31": {
+        "32": {
           "type": "button",
           "name": "dsReset",
           "properties": {

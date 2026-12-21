@@ -1,6 +1,6 @@
 {
   "name": "ida_dash",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Speed, revs, gear and engine temperatures for the Dash cluster layouts, and their settings",
   "private": false,
   "main": "javascript/runner.js",
