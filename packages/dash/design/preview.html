@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dash Layout Preview</title>
+<style>
+  :root{--bg:#050506;--panel:#0d0d10;--text:#e9e9ec;--muted:#8a8a93;--line:#26262c}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;padding:16px}
+  .still{padding:0}
+  .wrap{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+  canvas{display:block;width:min(1140px,100%);height:auto;aspect-ratio:1140/480;background:#000}
+  canvas.checker{background:repeating-conic-gradient(#202024 0% 25%,#121214 0% 50%) 0 0/24px 24px}
+  .still canvas{width:1140px}
+  .row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+  button{background:#141418;color:var(--text);border:1px solid var(--line);padding:8px 14px;cursor:pointer;font-weight:600}
+  button.on{background:#1c69d4;border-color:#1c69d4}
+  textarea{width:min(1140px,100%);height:360px;background:var(--panel);color:var(--text);border:1px solid var(--line);
+    font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;padding:10px;box-sizing:border-box}
+  #err{color:#ff6a5a;white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:13px;min-height:1em}
+  p{color:var(--muted);max-width:1140px;line-height:1.5}
+  code{color:var(--text)}
+</style>
+</head>
+<body>
+<canvas id="c" width="1140" height="480"></canvas>
+<div id="ui">
+  <div class="row" id="layouts"></div>
+  <div class="row" id="accents"></div>
+  <div class="row">
+    <button id="units">KM/H · °C</button><button id="demo" class="on">DEMO</button><button id="bgk">BLACK / CHECKER</button>
+  </div>
+  <p>Draws with the car's own code: <code>packages/dash/tool</code> layouts.js, channels.js, view.js, text.js, font.js and
+    shader.js (WebGL 1 / GLSL ES 1.00), on the same 1140 × 480 stage. Edit the layout below: it is checked and drawn as you
+    type. Save it as <code>/var/opt/ida-dash-cluster/layouts/&lt;id&gt;.json</code> on the car and it shows up in the app's
+    Layout row.</p>
+  <textarea id="src" spellcheck="false"></textarea>
+  <div id="err"></div>
+</div>
+<script src="../tool/layouts.js"></script>
+<script src="../tool/layouts/builtin.js"></script>
+<script src="../tool/channels.js"></script>
+<script src="../tool/view.js"></script>
+<script src="../tool/text.js"></script>
+<script src="../tool/font.js"></script>
+<script src="../tool/shader.js"></script>
+<script>
+/* ?still&layout=track&t=12000: one frame of the demo at that time (ms), for screenshots; &bg=checker shows the transparency */
+const q = new URLSearchParams(location.search);
+const still = q.has('still');
+const LY = DASH_LAYOUTS, W = LY.W, H = LY.H;
+const S = { layout: q.get('layout') || 'dual', accent: q.get('accent') || 'layout', speedUnit: 'kmh', tempUnit: 'C', redline: Number(q.get('redline')) || 7000, demo: true };
+const cv = document.getElementById('c');
+if (q.get('bg') === 'checker') cv.classList.add('checker');
+if (still) { document.body.className = 'still'; document.getElementById('ui').remove(); }
+const errBox = document.getElementById('err') || { textContent: '' };
+const gl = cv.getContext('webgl', { premultipliedAlpha: false, preserveDrawingBuffer: true });
+gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+const VS = 'attribute vec2 a; varying vec2 v_uv; void main(){ v_uv = vec2(a.x*0.5+0.5, 0.5-a.y*0.5); gl_Position = vec4(a,0.0,1.0); }';
+const quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+const tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+['TEXTURE_MIN_FILTER', 'TEXTURE_MAG_FILTER'].forEach(k => gl.texParameteri(gl.TEXTURE_2D, gl[k], gl.NEAREST));
+['TEXTURE_WRAP_S', 'TEXTURE_WRAP_T'].forEach(k => gl.texParameteri(gl.TEXTURE_2D, gl[k], gl.CLAMP_TO_EDGE));
+
+let prog = null, layout = null, canvas = null;
+function sh(type, src) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+/* checks a layout and builds its shader; keeps the last good one on an error */
+function use(raw) {
+  const r = LY.validate(raw);
+  if (!r.layout) { errBox.textContent = r.errors.join('\n'); document.title = 'LAYOUT ERROR'; return false; }
+  let p;
+  try {
+    const src = DASH_SHADER.build(r.layout);
+    p = gl.createProgram();
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, src));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    if (src.length > 65536) throw new Error('shader is ' + src.length + ' bytes; cluster-render takes 64 KB');
+  } catch (e) { errBox.textContent = 'SHADER ERROR\n' + e.message; document.title = 'SHADER ERROR'; return false; }
+  prog = p; layout = r.layout;
+  canvas = new DASH_TEXT.TextCanvas(W, H, DASH_FONT);
+  gl.useProgram(prog);
+  const loc = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  gl.uniform1i(gl.getUniformLocation(prog, 'u_tex'), 0);
+  gl.uniform2f(gl.getUniformLocation(prog, 'u_size'), W, H);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, W, H, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, canvas.px);
+  errBox.textContent = r.errors.length ? 'Drawn, with warnings:\n' + r.errors.join('\n') : '';
+  document.title = 'SHADER OK';
+  return true;
+}
+
+function pick(id) {
+  const raw = DASH_BUILTIN.find(l => l.id === id) || DASH_BUILTIN[0];
+  S.layout = raw.id;
+  const src = document.getElementById('src');
+  if (src) src.value = JSON.stringify(raw, null, 2);
+  use(raw);
+  document.querySelectorAll('[data-l]').forEach(b => b.classList.toggle('on', b.dataset.l === raw.id));
+}
+
+if (!still) {
+  const lb = document.getElementById('layouts');
+  DASH_BUILTIN.forEach(l => { const b = document.createElement('button'); b.textContent = l.name.toUpperCase(); b.dataset.l = l.id; b.onclick = () => pick(l.id); lb.appendChild(b); });
+  const ab = document.getElementById('accents');
+  Object.keys(DASH_VIEW.ACCENTS).forEach(k => {
+    const b = document.createElement('button'); b.textContent = k === 'layout' ? "LAYOUT'S COLOUR" : k.toUpperCase(); b.dataset.a = k;
+    b.classList.toggle('on', k === S.accent);
+    b.onclick = () => { S.accent = k; ab.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); };
+    ab.appendChild(b);
+  });
+  const ub = document.getElementById('units');
+  ub.onclick = () => { const imp = S.speedUnit !== 'mph'; S.speedUnit = imp ? 'mph' : 'kmh'; S.tempUnit = imp ? 'F' : 'C'; ub.textContent = imp ? 'MPH · °F' : 'KM/H · °C'; };
+  const db = document.getElementById('demo');
+  db.onclick = () => { S.demo = !S.demo; db.classList.toggle('on', S.demo); };
+  document.getElementById('bgk').onclick = () => cv.classList.toggle('checker');
+  let t = null;
+  document.getElementById('src').oninput = (e) => {
+    clearTimeout(t);
+    t = setTimeout(() => { try { use(JSON.parse(e.target.value)); } catch (x) { errBox.textContent = 'JSON: ' + x.message; } }, 250);
+  };
+}
+pick(S.layout);
+
+function frame(now) {
+  if (prog) {
+    const t = still ? Number(q.get('t') || 14000) : now;
+    const v = DASH_VIEW.compose(layout, S, S.demo ? null : {}, t);
+    canvas.apply(v.fields).forEach(r => gl.texSubImage2D(gl.TEXTURE_2D, 0, r.x, r.y, r.w, r.h, gl.LUMINANCE, gl.UNSIGNED_BYTE, canvas.pack([r])));
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    Object.keys(v.uniforms).forEach(n => {
+      const val = v.uniforms[n], l = gl.getUniformLocation(prog, n);
+      if (l) [null, gl.uniform1fv, gl.uniform2fv, gl.uniform3fv, gl.uniform4fv][val.length].call(gl, l, val);
+    });
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  if (!still) requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

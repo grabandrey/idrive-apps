@@ -1,0 +1,17 @@
+[Unit]
+Description=Dash: your own layouts in the middle of the iDrive 8 cluster (drawn by cluster-render)
+After=cluster-render.socket
+
+[Service]
+# Settings: /var/opt/ida-dash-cluster/settings.json; your layouts: /var/opt/ida-dash-cluster/layouts/<id>.json
+ExecStart=/usr/bin/node /var/opt/ida-dash-cluster/current/dash.js
+# the car's system.conf has DefaultStandardOutput=null: the log would never reach the journal
+StandardOutput=journal
+# the Dash app's control socket: /run/ida-dash-cluster/ctl.sock (0666, the app runs as its own uid)
+RuntimeDirectory=ida-dash-cluster
+RuntimeDirectoryMode=0755
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

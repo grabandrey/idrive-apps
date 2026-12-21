@@ -39,6 +39,23 @@
       "mguHmi": ["ID8"]
     },
     {
+      "id": "ida-dash-cluster",
+      "kind": "tool",
+      "path": "packages/dash/tool",
+      "mguHmi": ["ID8"]
+    },
+    {
+      "id": "ida_dash",
+      "kind": "app",
+      "path": "packages/dash/app",
+      "build": "unit",
+      "title": "Dash",
+      "description": "Your own layouts for the middle of the iDrive 8 cluster: pick Dual (two needle dials with frosted temperature cards), Sport (one big rev dial) or Minimal (a large digital speed in a thin ring), or make your own layout file. Speed, revs, gear, water and oil temperature, your colour, units and redline. EXPERIMENTAL, untested on a car.",
+      "requires": { "ida-dash-cluster": "0.2.0" },
+      "uninstallable": true,
+      "mguHmi": ["ID8"]
+    },
+    {
       "id": "ida-remoteplay-video",
       "kind": "tool",
       "path": "packages/remoteplay/tool",
