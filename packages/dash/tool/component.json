@@ -1,0 +1,34 @@
+{
+  "id": "ida-dash-cluster",
+  "kind": "tool",
+  "version": "0.1.0",
+  "title": "Dash Cluster",
+  "description": "Your own layouts for the middle of the iDrive 8 cluster: dials, bars, shift lights, the gear, speed, revs and temperatures, drawn from layout files you can make yourself. Pick 'Dash' in the cluster's widget menu; the Dash app feeds it the car's data and picks the layout. EXPERIMENTAL, untested on a car.",
+  "optional": true,
+  "uninstallable": true,
+  "mguHmi": ["ID8"],
+  "requires": {
+    "cluster-render": "0.6.9",
+    "mgu-deploy": "0.7.0"
+  },
+  "files": [
+    { "path": "dash.js", "from": "dash.js", "mode": "0644" },
+    { "path": "layouts.js", "from": "layouts.js", "mode": "0644" },
+    { "path": "layouts/builtin.js", "from": "layouts/builtin.js", "mode": "0644" },
+    { "path": "channels.js", "from": "channels.js", "mode": "0644" },
+    { "path": "view.js", "from": "view.js", "mode": "0644" },
+    { "path": "text.js", "from": "text.js", "mode": "0644" },
+    { "path": "font.js", "from": "font.js", "mode": "0644" },
+    { "path": "shader.js", "from": "shader.js", "mode": "0644" },
+    { "path": "preview.png", "from": "preview.png", "mode": "0644" },
+    { "path": "cluster-render.d/dash.conf", "from": "cluster-render.d/dash.conf", "mode": "0644" }
+  ],
+  "units": [
+    { "name": "ida-dash-cluster.service", "from": "ida-dash-cluster.service" }
+  ],
+  "enable": [
+    { "unit": "ida-dash-cluster.service", "target": "multi-user.target" }
+  ],
+  "recmgr": ["ida-dash-cluster"],
+  "restart": ["ida-dash-cluster.service"]
+}
