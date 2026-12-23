@@ -102,6 +102,23 @@
       "mguHmi": ["ID8"]
     },
     {
+      "id": "ida-rearcam",
+      "kind": "tool",
+      "path": "packages/rearcam/tool",
+      "mguHmi": ["ID8"]
+    },
+    {
+      "id": "ida_rearcam",
+      "kind": "app",
+      "path": "packages/rearcam/app",
+      "build": "unit",
+      "title": "Rear Camera",
+      "description": "Records the rear parking camera while you reverse, on cars without the 360 cameras or BMW's Drive Recorder: saves what the head unit shows as clips, the oldest making room for new ones, plays them while parked and copies them to a USB stick. Only while the car shows the camera. EXPERIMENTAL, untested on a car.",
+      "requires": { "ida-rearcam": "0.1.0" },
+      "uninstallable": true,
+      "mguHmi": ["ID8"]
+    },
+    {
       "id": "ida_drlcolor",
       "kind": "app",
       "path": "packages/drlcolor/app",

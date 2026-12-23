@@ -1,0 +1,28 @@
+{
+  "id": "ida-rearcam",
+  "kind": "tool",
+  "version": "0.1.0",
+  "title": "Rear Camera Recorder",
+  "description": "The recording half of the Rear Camera app: while the car is in reverse it reads the picture the head unit is showing (never the camera itself), saves it as clips on the head unit with its own encoder, the oldest making room for new ones, and copies them to a USB stick. EXPERIMENTAL, untested on a car.",
+  "optional": true,
+  "uninstallable": true,
+  "mguHmi": ["ID8"],
+  "requires": {
+    "mgu-deploy": "0.7.0"
+  },
+  "files": [
+    { "path": "rearcam.js", "from": "rearcam.js", "mode": "0644" },
+    { "path": "clips.js", "from": "clips.js", "mode": "0644" },
+    { "path": "mov.js", "from": "mov.js", "mode": "0644" },
+    { "path": "bin/x86_64/ida-rearcap", "from": "bin/x86_64/ida-rearcap", "mode": "0755" },
+    { "path": "bin/aarch64/ida-rearcap", "from": "bin/aarch64/ida-rearcap", "mode": "0755" }
+  ],
+  "units": [
+    { "name": "ida-rearcam.service", "from": "ida-rearcam.service" }
+  ],
+  "enable": [
+    { "unit": "ida-rearcam.service", "target": "multi-user.target" }
+  ],
+  "recmgr": ["ida-rearcam"],
+  "restart": ["ida-rearcam.service"]
+}

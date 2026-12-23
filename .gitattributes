@@ -6,3 +6,4 @@ ida-gst binary
 *.h265 binary
 ida-airplay-engine binary
 ida-wpactl binary
+ida-rearcap binary
